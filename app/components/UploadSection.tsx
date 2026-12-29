@@ -3,7 +3,6 @@
 import React, { useEffect, useCallback, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import UploadDropzone from './upload/UploadDropzone';
-import ExpirySelector from './ExpirySelector';
 import TagSelector from './upload/TagSelector';
 import UploadProgress from './UploadProgress';
 import { formatFileSize } from '../utils/imageUtils';
@@ -92,7 +91,6 @@ interface UploadSectionProps {
   uploadProgress: number;
   maxUploadCount: number;
   exceedsLimit: boolean;
-  setExpiryMinutes: React.Dispatch<React.SetStateAction<number>>;
   selectedTags: string[];
   availableTags: string[];
   onTagsChange: (tags: string[]) => void;
@@ -108,7 +106,6 @@ export default function UploadSection({
   uploadProgress,
   maxUploadCount,
   exceedsLimit,
-  setExpiryMinutes,
   selectedTags,
   availableTags,
   onTagsChange,
@@ -219,7 +216,6 @@ export default function UploadSection({
         </div>
 
         <div className="space-y-4">
-          <ExpirySelector onChange={setExpiryMinutes} />
           <TagSelector
             selectedTags={selectedTags}
             availableTags={availableTags}

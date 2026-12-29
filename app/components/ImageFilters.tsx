@@ -9,6 +9,7 @@ import { ChevronDownIcon, MagnifyingGlassIcon, Cross1Icon } from './ui/icons';
 interface ExtendedImageFiltersProps extends ImageFiltersProps {
   totalCount?: number;
   showCount?: boolean;
+  isKeyVerified?: boolean;
 }
 
 const FORMAT_OPTIONS = [
@@ -27,6 +28,7 @@ export default function ImageFilters({
   onFilterChange,
   totalCount = 0,
   showCount = false,
+  isKeyVerified = true,
 }: ExtendedImageFiltersProps) {
   const { format, orientation, tag } = value;
   const [availableTags, setAvailableTags] = useState<string[]>([]);
@@ -35,6 +37,10 @@ export default function ImageFilters({
   const tagDropdownRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!isKeyVerified) {
+      setAvailableTags([]);
+      return;
+    }
     const fetchTags = async () => {
       try {
         const response = await api.get<{ tags: string[] }>('/api/tags');
@@ -46,7 +52,7 @@ export default function ImageFilters({
       }
     };
     fetchTags();
-  }, []);
+  }, [isKeyVerified]);
 
   useEffect(() => {
     if (!isTagOpen) return;

@@ -21,57 +21,24 @@ import (
 	"go.uber.org/zap"
 )
 
-// Global configuration instance
-var globalConfig *config.Config
-
-// SetConfig sets the global configuration
-func SetConfig(cfg *config.Config) {
-	globalConfig = cfg
-}
-
-func DebugLog(format string, args ...interface{}) {
-	if globalConfig != nil && globalConfig.DebugMode {
-		logger.Debug(fmt.Sprintf(format, args...))
-	}
-}
-
-// ImageInfo represents information about an image
+// ImageInfo aliases utils.ImageInfo for the list API response.
 type ImageInfo = utils.ImageInfo
 
-// PaginatedResponse represents a paginated response with images
+// PaginatedResponse represents a paginated response with images.
 type PaginatedResponse struct {
-	Success    bool        `json:"success"`    // Whether the request was successful
-	Images     []ImageInfo `json:"images"`     // Images for current page
-	Page       int         `json:"page"`       // Current page number
-	Limit      int         `json:"limit"`      // Number of items per page
-	TotalPages int         `json:"totalPages"` // Total number of pages
-	Total      int         `json:"total"`      // Total number of images
+	Success    bool        `json:"success"`
+	Images     []ImageInfo `json:"images"`
+	Page       int         `json:"page"`
+	Limit      int         `json:"limit"`
+	TotalPages int         `json:"totalPages"`
+	Total      int         `json:"total"`
 }
 
-// ListImagesHandler returns a handler for listing images.
-// Note: authentication is enforced by RequireAPIKey middleware.
-func ListImagesHandler(cfg *config.Config) http.HandlerFunc {
-	SetConfig(cfg)
-
+// ListImagesHandler returns a filtered, paginated list of images from Redis.
+func ListImagesHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		startTime := time.Now()
-		var cacheHit bool
-		defer func() {
-			if cfg.DebugMode {
-				logger.Debug("List API latency",
-					zap.Duration("duration", time.Since(startTime)),
-					zap.Bool("cache_hit", cacheHit))
-			}
-		}()
-
 		params := parseQueryParams(r)
 
-		if !utils.IsRedisMetadataStore() {
-			errors.HandleError(w, errors.ErrInternal, "Redis is required for metadata storage", nil)
-			return
-		}
-
-		// Cache key excludes page/limit because all filtered entries are cached together
 		cacheKey := utils.CachedPageKey{
 			Orientation: params.orientation,
 			Format:      params.format,
@@ -80,27 +47,20 @@ func ListImagesHandler(cfg *config.Config) http.HandlerFunc {
 
 		var allImages []ImageInfo
 		if cache, err := utils.GetCachedPage(r.Context(), cacheKey); err == nil {
-			cacheHit = true
 			allImages = cache.Data
 		} else {
 			epoch := utils.GetCacheEpoch()
-			allImages, err = listImagesFromRedis(r.Context(), params, cfg)
+			allImages, err = listImagesFromRedis(r.Context(), params)
 			if err != nil {
 				logger.Error("Failed to list images from Redis", zap.Error(err))
 				errors.HandleError(w, errors.ErrImageList, "Failed to retrieve image list", err)
 				return
 			}
-
-			if err := utils.SetCachedPageIfCurrent(r.Context(), cacheKey, allImages, epoch); err != nil {
-				if cfg.DebugMode {
-					logger.Debug("Failed to cache page results", zap.Error(err))
-				}
-			}
+			_ = utils.SetCachedPageIfCurrent(r.Context(), cacheKey, allImages, epoch)
 		}
 
 		total := len(allImages)
 		totalPages := int(math.Ceil(float64(total) / float64(params.limit)))
-
 		if params.page > totalPages && totalPages > 0 {
 			params.page = totalPages
 		}
@@ -111,34 +71,24 @@ func ListImagesHandler(cfg *config.Config) http.HandlerFunc {
 			endIdx = total
 		}
 
-		var pagedImages []ImageInfo
+		pagedImages := []ImageInfo{}
 		if startIdx < total {
 			pagedImages = allImages[startIdx:endIdx]
-		} else {
-			pagedImages = []ImageInfo{}
 		}
 
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-
-		response := PaginatedResponse{
+		_ = json.NewEncoder(w).Encode(PaginatedResponse{
 			Success:    true,
 			Images:     pagedImages,
 			Page:       params.page,
 			Limit:      params.limit,
 			TotalPages: totalPages,
 			Total:      total,
-		}
-
-		if err := json.NewEncoder(w).Encode(response); err != nil {
-			if cfg.DebugMode {
-				logger.Debug("Error encoding JSON response", zap.Error(err))
-			}
-		}
+		})
 	}
 }
 
-// Query parameters structure
 type queryParams struct {
 	orientation string
 	format      string
@@ -147,13 +97,10 @@ type queryParams struct {
 	limit       int
 }
 
-// parseQueryParams extracts and validates query parameters
 func parseQueryParams(r *http.Request) queryParams {
 	orientation := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("orientation")))
 	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
 	tag := strings.TrimSpace(r.URL.Query().Get("tag"))
-	pageStr := r.URL.Query().Get("page")
-	limitStr := r.URL.Query().Get("limit")
 
 	switch orientation {
 	case "landscape", "portrait":
@@ -162,24 +109,19 @@ func parseQueryParams(r *http.Request) queryParams {
 	}
 
 	switch format {
-	case "original", "webp", "avif", "gif", "all":
+	case "original", "webp", "gif", "all":
 	default:
 		format = "original"
 	}
 
 	page := 1
-	limit := 12
-
-	if pageStr != "" {
-		if pageVal, err := strconv.Atoi(pageStr); err == nil && pageVal > 0 {
-			page = pageVal
-		}
+	if v, err := strconv.Atoi(r.URL.Query().Get("page")); err == nil && v > 0 {
+		page = v
 	}
 
-	if limitStr != "" {
-		if limitVal, err := strconv.Atoi(limitStr); err == nil && limitVal > 0 && limitVal <= 50 {
-			limit = limitVal
-		}
+	limit := 12
+	if v, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && v > 0 && v <= 50 {
+		limit = v
 	}
 
 	return queryParams{
@@ -196,12 +138,10 @@ type listEntry struct {
 	uploadTime time.Time
 }
 
-// buildImageInfo filters an image record by query params and builds its API representation.
-func buildImageInfo(id string, data map[string]string, params queryParams, baseURL string, storageType string) (listEntry, bool) {
+func buildImageInfo(id string, data map[string]string, params queryParams) (listEntry, bool) {
 	if len(data) == 0 {
 		return listEntry{}, false
 	}
-
 	if params.orientation != "all" && data["orientation"] != params.orientation {
 		return listEntry{}, false
 	}
@@ -209,31 +149,25 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 	origFormat := strings.ToLower(strings.TrimSpace(data["format"]))
 	isGIF := origFormat == "gif"
 
-	// Filter by format: GIFs belong exclusively under "gif" (or "original"/"all");
-	// static images belong under "webp"/"avif" (or "original"/"all").
 	switch params.format {
 	case "gif":
 		if !isGIF {
 			return listEntry{}, false
 		}
-	case "webp", "avif":
+	case "webp":
 		if isGIF {
 			return listEntry{}, false
 		}
 	}
 
-	// Parse paths from JSON; keep track of whether the record had a paths object
 	hasPathsJSON := strings.TrimSpace(data["paths"]) != ""
 	var paths struct {
 		Original string `json:"original"`
 		WebP     string `json:"webp"`
-		AVIF     string `json:"avif"`
 	}
 	if hasPathsJSON {
 		if err := json.Unmarshal([]byte(data["paths"]), &paths); err != nil {
-			logger.Warn("Failed to unmarshal paths",
-				zap.String("image_id", id),
-				zap.Error(err))
+			logger.Warn("Failed to unmarshal paths", zap.String("image_id", id), zap.Error(err))
 			hasPathsJSON = false
 		}
 	}
@@ -243,8 +177,8 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 		FileName:    data["originalName"],
 		Orientation: data["orientation"],
 		Format:      origFormat,
-		StorageType: storageType,
-		URLs:        make(map[string]string, 3),
+		StorageType: config.StorageTypeName,
+		URLs:        make(map[string]string, 2),
 	}
 
 	if tags := data["tags"]; tags != "" {
@@ -254,17 +188,11 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 			}
 		}
 	}
-
 	if w, err := strconv.Atoi(data["width"]); err == nil && w > 0 {
 		imageInfo.Width = w
 	}
 	if h, err := strconv.Atoi(data["height"]); err == nil && h > 0 {
 		imageInfo.Height = h
-	}
-	if expiryStr := data["expiryTime"]; expiryStr != "" {
-		if t, err := time.Parse(time.RFC3339, expiryStr); err == nil && !t.IsZero() {
-			imageInfo.ExpiryTime = expiryStr
-		}
 	}
 
 	var uploadTime time.Time
@@ -274,10 +202,8 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 		}
 	}
 
-	cleanBaseURL := strings.TrimSuffix(baseURL, "/")
 	joinURL := func(rel string) string {
-		normalized := strings.TrimPrefix(strings.ReplaceAll(rel, "\\", "/"), "/")
-		return fmt.Sprintf("%s/%s", cleanBaseURL, normalized)
+		return "/images/" + strings.TrimPrefix(strings.ReplaceAll(rel, "\\", "/"), "/")
 	}
 
 	if isGIF {
@@ -289,7 +215,6 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 		imageInfo.Path = strings.ReplaceAll(gifRel, "\\", "/")
 		imageInfo.URLs["original"] = gifURL
 		imageInfo.URLs["webp"] = gifURL
-		imageInfo.URLs["avif"] = gifURL
 		imageInfo.URL = gifURL
 	} else {
 		origRel := paths.Original
@@ -302,8 +227,7 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 		}
 		origURL := joinURL(origRel)
 
-		// Only guess webp/avif paths for legacy entries missing the paths JSON entirely.
-		// If paths JSON is present with empty webp/avif, conversion failed -> fall back to original.
+		// Only infer webp path for legacy entries missing the paths object altogether.
 		webpURL := origURL
 		if paths.WebP != "" {
 			webpURL = joinURL(paths.WebP)
@@ -311,17 +235,9 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 			webpURL = joinURL(path.Join(data["orientation"], "webp", id+".webp"))
 		}
 
-		avifURL := origURL
-		if paths.AVIF != "" {
-			avifURL = joinURL(paths.AVIF)
-		} else if !hasPathsJSON {
-			avifURL = joinURL(path.Join(data["orientation"], "avif", id+".avif"))
-		}
-
 		imageInfo.Path = strings.ReplaceAll(origRel, "\\", "/")
 		imageInfo.URLs["original"] = origURL
 		imageInfo.URLs["webp"] = webpURL
-		imageInfo.URLs["avif"] = avifURL
 
 		if u, ok := imageInfo.URLs[params.format]; ok && u != "" {
 			imageInfo.URL = u
@@ -329,14 +245,12 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 			imageInfo.URL = origURL
 		}
 
-		// Update extension only for converted static formats (webp / avif)
-		if (params.format == "webp" || params.format == "avif") && imageInfo.FileName != "" {
+		if params.format == "webp" && imageInfo.FileName != "" {
 			baseName := strings.TrimSuffix(imageInfo.FileName, filepath.Ext(imageInfo.FileName))
-			imageInfo.FileName = baseName + "." + params.format
+			imageInfo.FileName = baseName + ".webp"
 		}
 	}
 
-	// Resolve size from Redis metadata; for GIF/all/missing keys fall back to original
 	if sizesStr := data["sizes"]; sizesStr != "" {
 		var storedSizes map[string]int64
 		if err := json.Unmarshal([]byte(sizesStr), &storedSizes); err == nil {
@@ -351,28 +265,22 @@ func buildImageInfo(id string, data map[string]string, params queryParams, baseU
 			}
 		}
 	}
-
-	// Legacy fallback for older metadata entries
 	if imageInfo.Size == 0 {
-		if sizeStr := data["size"]; sizeStr != "" {
-			if size, err := strconv.ParseInt(sizeStr, 10, 64); err == nil && size > 0 {
-				imageInfo.Size = size
-			}
+		if size, err := strconv.ParseInt(data["size"], 10, 64); err == nil && size > 0 {
+			imageInfo.Size = size
 		}
 	}
 
 	return listEntry{info: imageInfo, uploadTime: uploadTime}, true
 }
 
-// listImagesFromRedis retrieves images from Redis with optimized pipeline queries
-func listImagesFromRedis(ctx context.Context, params queryParams, cfg *config.Config) ([]ImageInfo, error) {
-	if !utils.IsRedisMetadataStore() {
-		return nil, fmt.Errorf("redis is not enabled")
+func listImagesFromRedis(ctx context.Context, params queryParams) ([]ImageInfo, error) {
+	if utils.RedisClient == nil {
+		return nil, fmt.Errorf("redis is not initialized")
 	}
 
 	var imageIDs []string
 	var err error
-
 	if params.tag != "" {
 		imageIDs, err = utils.RedisClient.SMembers(ctx, utils.RedisPrefix+"tag:"+params.tag).Result()
 	} else {
@@ -381,7 +289,6 @@ func listImagesFromRedis(ctx context.Context, params queryParams, cfg *config.Co
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image IDs: %v", err)
 	}
-
 	if len(imageIDs) == 0 {
 		return []ImageInfo{}, nil
 	}
@@ -391,26 +298,21 @@ func listImagesFromRedis(ctx context.Context, params queryParams, cfg *config.Co
 	for _, id := range imageIDs {
 		metadataCommands[id] = pipe.HGetAll(ctx, utils.RedisPrefix+"metadata:"+id)
 	}
-
 	if _, err = pipe.Exec(ctx); err != nil {
 		return nil, fmt.Errorf("failed to get metadata: %v", err)
 	}
 
-	baseURL := cfg.GetBaseURL()
-	storageType := string(cfg.StorageType)
 	entries := make([]listEntry, 0, len(imageIDs))
-
 	for _, id := range imageIDs {
 		data, err := metadataCommands[id].Result()
 		if err != nil || len(data) == 0 {
 			continue
 		}
-		if entry, ok := buildImageInfo(id, data, params, baseURL, storageType); ok {
+		if entry, ok := buildImageInfo(id, data, params); ok {
 			entries = append(entries, entry)
 		}
 	}
 
-	// Sort newest-first by uploadTime, breaking ties by ID descending
 	sort.Slice(entries, func(i, j int) bool {
 		if !entries[i].uploadTime.Equal(entries[j].uploadTime) {
 			return entries[i].uploadTime.After(entries[j].uploadTime)
@@ -422,6 +324,5 @@ func listImagesFromRedis(ctx context.Context, params queryParams, cfg *config.Co
 	for i, e := range entries {
 		images[i] = e.info
 	}
-
 	return images, nil
 }

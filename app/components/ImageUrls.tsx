@@ -90,15 +90,12 @@ export const ImageUrls = ({ image }: ImageUrlsProps) => {
     image.urls?.original || (isImageFile ? image.url : '')
   );
   const webpUrl = getFullUrl(image.urls?.webp || '');
-  const avifUrl = getFullUrl(image.urls?.avif || '');
   const format = (image.format || '').toLowerCase();
 
   const preferredUrl =
     format === 'webp' && webpUrl
       ? webpUrl
-      : format === 'avif' && avifUrl
-      ? avifUrl
-      : originalUrl || webpUrl || avifUrl;
+      : originalUrl || webpUrl;
 
   const markdownLink = preferredUrl
     ? buildMarkdownLink(preferredUrl, image.filename)
@@ -115,15 +112,6 @@ export const ImageUrls = ({ image }: ImageUrlsProps) => {
           value={webpUrl}
           type="webp"
           copied={Boolean(copyStates.webp)}
-          onCopy={handleCopy}
-        />
-      )}
-      {format !== 'gif' && avifUrl && (
-        <UrlRow
-          label="AVIF"
-          value={avifUrl}
-          type="avif"
-          copied={Boolean(copyStates.avif)}
           onCopy={handleCopy}
         />
       )}

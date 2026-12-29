@@ -2,7 +2,7 @@
 export interface ImageUrlsMap {
   original: string;
   webp: string;
-  avif: string;
+  avif?: string;
 }
 
 export interface ImageFile {

@@ -16,7 +16,7 @@ import type {
   PendingUploadFile,
 } from './types';
 
-const DEFAULT_MAX_UPLOAD_COUNT = 10;
+const DEFAULT_MAX_UPLOAD_COUNT = 20;
 
 let fileSeq = 0;
 const createPendingId = () => `file-${Date.now()}-${++fileSeq}`;
@@ -33,7 +33,6 @@ export default function Home() {
   const [exceedsLimit, setExceedsLimit] = useState(false);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [availableTags, setAvailableTags] = useState<string[]>([]);
-  const [expiryMinutes, setExpiryMinutes] = useState<number>(0);
   const progressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const fileDetailsRef = useRef<PendingUploadFile[]>(fileDetails);
 
@@ -61,6 +60,7 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
+    if (!isKeyVerified) return;
     const fetchConfig = async () => {
       try {
         const response = await api.request<ConfigSettings>('/api/config');
@@ -74,9 +74,10 @@ export default function Home() {
     };
 
     fetchConfig();
-  }, []);
+  }, [isKeyVerified]);
 
   useEffect(() => {
+    if (!isKeyVerified) return;
     fetchTags();
   }, [fetchTags, isKeyVerified]);
 
@@ -162,7 +163,6 @@ export default function Home() {
       queue.forEach((item) => {
         formData.append('images[]', item.file);
       });
-      formData.append('expiryMinutes', expiryMinutes.toString());
       if (selectedTags.length > 0) {
         formData.append('tags', selectedTags.join(','));
       }
@@ -270,7 +270,6 @@ export default function Home() {
         uploadProgress={uploadProgress}
         maxUploadCount={maxUploadCount}
         exceedsLimit={exceedsLimit}
-        setExpiryMinutes={setExpiryMinutes}
         selectedTags={selectedTags}
         availableTags={availableTags}
         onTagsChange={setSelectedTags}

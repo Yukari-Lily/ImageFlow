@@ -10,7 +10,6 @@ import { showToast } from './ToastContainer';
 import {
   copyOriginalUrl,
   copyWebpUrl,
-  copyAvifUrl,
   copyMarkdownLink,
   copyHtmlImgTag,
 } from '../utils/copyImageUtils';
@@ -108,9 +107,6 @@ const ImageCard = memo(function ImageCard({
         case 'webp':
           success = await copyWebpUrl(image);
           break;
-        case 'avif':
-          success = await copyAvifUrl(image);
-          break;
         case 'markdown':
           success = await copyMarkdownLink(image);
           break;
@@ -150,13 +146,6 @@ const ImageCard = memo(function ImageCard({
           onClick: () => handleCopy('webp'),
           icon: <ClipboardCopyIcon className="h-3.5 w-3.5" />,
           disabled: !image.urls?.webp,
-        },
-        {
-          id: 'copy-avif',
-          label: '复制 AVIF 链接',
-          onClick: () => handleCopy('avif'),
-          icon: <ClipboardCopyIcon className="h-3.5 w-3.5" />,
-          disabled: !image.urls?.avif,
         },
       ],
     },

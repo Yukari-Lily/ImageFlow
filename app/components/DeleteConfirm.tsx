@@ -47,7 +47,7 @@ export const DeleteConfirm = ({
               确认删除
             </h3>
             <p className="text-xs text-center text-[color:var(--fg-muted)] mb-5 leading-relaxed">
-              原图及 WebP / AVIF 格式将一并删除，无法恢复。
+              原图及 WebP 格式将一并删除，无法恢复。
             </p>
 
             <div className="flex gap-2">

@@ -41,15 +41,6 @@ export const copyWebpUrl = async (image: ImageModalItem): Promise<boolean> => {
 };
 
 /**
- * 复制图片链接（AVIF格式）
- */
-export const copyAvifUrl = async (image: ImageModalItem): Promise<boolean> => {
-  const url = getFullUrl(image.urls?.avif || "");
-  if (!url) return false;
-  return copyToClipboard(url);
-};
-
-/**
  * 复制Markdown格式的图片链接
  */
 export const copyMarkdownLink = async (image: ImageModalItem): Promise<boolean> => {

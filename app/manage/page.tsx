@@ -225,6 +225,7 @@ export default function Manage() {
         onFilterChange={handleFilterChange}
         totalCount={totalImages}
         showCount={isKeyVerified && !isLoading}
+        isKeyVerified={isKeyVerified}
       />
 
       <div className="min-h-[60vh]">
