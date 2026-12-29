@@ -1,20 +1,10 @@
-// 通用类型
-export interface ApiResponse<T = unknown> {
-  success: boolean;
-  data?: T;
-  error?: string;
-}
-
-export interface PaginatedResponse<T> extends ApiResponse {
-  data?: {
-    items: T[];
-    total: number;
-    page: number;
-    pageSize: number;
-  };
-}
-
 // 图片相关类型
+export interface ImageUrlsMap {
+  original: string;
+  webp: string;
+  avif: string;
+}
+
 export interface ImageFile {
   id: string;
   filename: string;
@@ -27,11 +17,8 @@ export interface ImageFile {
   tags?: string[];
   width?: number;
   height?: number;
-  urls?: {
-    original: string;
-    webp: string;
-    avif: string;
-  };
+  expiryTime?: string;
+  urls?: ImageUrlsMap;
 }
 
 export interface ImageListResponse {
@@ -47,19 +34,13 @@ export interface ImageFilterState {
   tag: string;
 }
 
+// 待上传文件项
+export interface PendingUploadFile {
+  id: string;
+  file: File;
+}
+
 // 组件 Props 类型
-export interface ImageCardProps {
-  image: ImageFile;
-  onClick: () => void;
-}
-
-export interface ImageModalProps {
-  image: ImageFile | null;
-  isOpen: boolean;
-  onClose: () => void;
-  onDelete: (id: string) => Promise<void>;
-}
-
 export interface ApiKeyModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -67,6 +48,7 @@ export interface ApiKeyModalProps {
 }
 
 export interface ImageFiltersProps {
+  value: ImageFilterState;
   onFilterChange: (format: string, orientation: string, tag: string) => void;
 }
 
@@ -74,16 +56,14 @@ export interface ImageFiltersProps {
 export interface UploadResult {
   filename: string;
   status: "success" | "error";
-  message: string;
+  message?: string;
   format?: string;
   orientation?: string;
-  expiryTime?: string; // 过期时间
+  expiryTime?: string;
   tags?: string[];
-  urls?: {
-    original: string;
-    webp: string;
-    avif: string;
-  };
+  width?: number;
+  height?: number;
+  urls?: ImageUrlsMap;
   id?: string;
   path?: string;
 }
@@ -92,9 +72,11 @@ export interface UploadResponse {
   results: UploadResult[];
 }
 
+export type ImageModalItem = ImageFile | (UploadResult & { status: "success" });
+
 // 状态消息类型
 export interface StatusMessage {
-  type: "success" | "error" | "warning";
+  type: "success" | "error" | "warning" | "info";
   message: string;
 }
 

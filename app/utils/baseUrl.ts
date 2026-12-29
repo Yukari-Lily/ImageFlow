@@ -2,26 +2,36 @@
 export const BASE_URL = process.env.NEXT_PUBLIC_API_URL || "";
 
 /**
- * 为URL添加基础地址
- * @param url 相对路径或完整URL
- * @returns 完整URL
+ * 构建 API 请求的完整 URL
+ */
+export function buildApiUrl(
+  endpoint: string,
+  params?: Record<string, string>
+): string {
+  const base =
+    BASE_URL || (typeof window !== "undefined" ? window.location.origin : "");
+  const url = new URL(endpoint, base || "http://localhost");
+  if (params) {
+    for (const [key, value] of Object.entries(params)) {
+      url.searchParams.append(key, value);
+    }
+  }
+  return base ? url.toString() : `${url.pathname}${url.search}`;
+}
+
+/**
+ * 为图片资源 URL 添加基础地址
  */
 export function getFullUrl(url: string): string {
   if (!url) return "";
   if (url.startsWith("http://") || url.startsWith("https://")) {
-    // console.log("完整URL", url);
     return url;
   }
 
-  // 如果是相对路径，添加BASE_URL
   try {
-    // 在浏览器环境下
     if (typeof window !== "undefined") {
-      const nurl = new URL(url, BASE_URL || window.location.origin).toString();
-      return nurl;
+      return new URL(url, BASE_URL || window.location.origin).toString();
     }
-    // 在服务器环境下
-    // console.log(`${BASE_URL}${url.startsWith("/") ? url : `/${url}`}`);
     return `${BASE_URL}${url.startsWith("/") ? url : `/${url}`}`;
   } catch (error) {
     console.error("URL格式错误:", error);

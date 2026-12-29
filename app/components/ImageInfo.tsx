@@ -1,56 +1,57 @@
-import { ImageFile } from "../types";
-import { ImageData } from "../types/image"; 
-import { getFormatLabel, getOrientationLabel, formatFileSize } from "../utils/imageUtils";
-
-type ImageType = ImageFile | (ImageData & { status: 'success' });
+import type { ImageModalItem } from '../types';
+import { getFormatLabel, getOrientationLabel, formatFileSize } from '../utils/imageUtils';
 
 interface ImageInfoProps {
-  image: ImageType;
+  image: ImageModalItem;
 }
 
 export const ImageInfo = ({ image }: ImageInfoProps) => {
-  // 判断图片类型
   const isImageFile = 'url' in image && 'size' in image;
-  
-  // 获取展示信息
   const format = (image.format || '').toLowerCase();
   const orientation = image.orientation || '';
-  const size = isImageFile ? (image as ImageFile).size : 0;
-  const path = image.path || '';
-  const width = 'width' in image ? image.width : undefined;
-  const height = 'height' in image ? image.height : undefined;
-  const expiryTime = 'expiryTime' in image ? image.expiryTime : undefined;
+  const size = isImageFile ? image.size : 0;
+  const width = image.width;
+  const height = image.height;
+  const expiryTime = image.expiryTime;
 
   const infoItems = [
-    { label: '格式', value: format ? getFormatLabel(format) : null, color: 'blue' },
-    { label: '方向', value: orientation ? getOrientationLabel(orientation) : null, color: 'purple' },
-    { label: '大小', value: isImageFile ? formatFileSize(size) : null, color: 'green' },
-    { label: '尺寸', value: width && height ? `${width} × ${height}` : null, color: 'amber' },
-    { label: '过期时间', value: expiryTime ? new Date(expiryTime).toLocaleString() : null, color: 'red' }
-  ].filter(item => item.value);
+    { label: '格式', value: format ? getFormatLabel(format) : null },
+    { label: '方向', value: orientation ? getOrientationLabel(orientation) : null },
+    { label: '大小', value: isImageFile ? formatFileSize(size) : null },
+    { label: '尺寸', value: width && height ? `${width} × ${height}` : null },
+    {
+      label: '过期时间',
+      value: expiryTime ? new Date(expiryTime).toLocaleString() : null,
+    },
+  ].filter((item) => Boolean(item.value));
 
   return (
-    <div className="space-y-4">
-      {/* 信息标签 */}
+    <div className="space-y-3">
       {infoItems.length > 0 && (
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {infoItems.map((item, index) => (
-            <div key={index} className="flex items-center gap-3 p-3 bg-gray-50 dark:bg-gray-800 rounded-lg">
-              <div className={`w-2 h-2 rounded-full ${
-                item.color === 'blue' ? 'bg-blue-500' :
-                item.color === 'purple' ? 'bg-purple-500' :
-                item.color === 'green' ? 'bg-green-500' :
-                item.color === 'amber' ? 'bg-amber-500' :
-                'bg-red-500'
-              }`}></div>
-              <div className="flex-1 min-w-0">
-                <div className="text-xs text-gray-500 dark:text-gray-400">{item.label}</div>
-                <div className="text-sm font-medium text-gray-900 dark:text-white truncate">{item.value}</div>
-              </div>
+        <dl className="grid grid-cols-2 gap-x-4 gap-y-2.5 text-xs">
+          {infoItems.map((item) => (
+            <div key={item.label} className={item.label === '过期时间' ? 'col-span-2' : ''}>
+              <dt className="text-[10px] text-[color:var(--fg-subtle)]">{item.label}</dt>
+              <dd className="text-[color:var(--fg)] font-medium mt-0.5 tabular-nums truncate">
+                {item.value}
+              </dd>
             </div>
+          ))}
+        </dl>
+      )}
+
+      {Array.isArray(image.tags) && image.tags.length > 0 && (
+        <div className="flex flex-wrap gap-1.5 pt-0.5">
+          {image.tags.map((tag) => (
+            <span
+              key={tag}
+              className="text-[11px] px-2.5 py-0.5 rounded-full bg-[color:var(--accent-soft)] text-[color:var(--accent-text)]"
+            >
+              #{tag}
+            </span>
           ))}
         </div>
       )}
     </div>
   );
-}; 
+};

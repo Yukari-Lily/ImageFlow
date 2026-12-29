@@ -1,381 +1,306 @@
-'use client'
+'use client';
 
-import { useState, useEffect, useRef } from 'react'
-import { getApiKey, validateApiKey, setApiKey } from './utils/auth'
-import { api } from './utils/request'
-import ApiKeyModal from './components/ApiKeyModal'
-import { UploadResponse, StatusMessage as StatusMessageType, ConfigSettings } from './types'
-import Header from './components/Header'
-import UploadSection from './components/UploadSection'
-import UploadProgress from './components/UploadProgress'
-import ImageSidebar from './components/ImageSidebar'
-import PreviewSidebar from './components/upload/PreviewSidebar'
-import { motion } from 'framer-motion'
-import { ImageIcon, PlusCircledIcon } from './components/ui/icons'
+import { useState, useEffect, useCallback, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { extractImageIdFromUrl } from './utils/auth';
+import { api } from './utils/request';
+import { useAppContext } from './components/AppShell';
+import { showToast } from './components/ToastContainer';
+import UploadSection from './components/UploadSection';
+import ImageSidebar from './components/ImageSidebar';
+import { ImageIcon } from './components/ui/icons';
+import type {
+  UploadResponse,
+  UploadResult,
+  ConfigSettings,
+  PendingUploadFile,
+} from './types';
 
 const DEFAULT_MAX_UPLOAD_COUNT = 10;
 
+let fileSeq = 0;
+const createPendingId = () => `file-${Date.now()}-${++fileSeq}`;
+
 export default function Home() {
-  const [showApiKeyModal, setShowApiKeyModal] = useState(false)
-  const [isUploading, setIsUploading] = useState(false)
-  const [uploadProgress, setUploadProgress] = useState(0)
-  const [status, setStatus] = useState<StatusMessageType | null>(null)
-  const [uploadResults, setUploadResults] = useState<UploadResponse['results']>([])
-  const [showResultSidebar, setShowResultSidebar] = useState(false)
-  const [showPreviewSidebar, setShowPreviewSidebar] = useState(false)
-  const [isKeyVerified, setIsKeyVerified] = useState(false)
-  const [maxUploadCount, setMaxUploadCount] = useState(DEFAULT_MAX_UPLOAD_COUNT)
-  const [fileDetails, setFileDetails] = useState<{ id: string, file: File }[]>([])
-  const [selectedTags, setSelectedTags] = useState<string[]>([])
-  const [expiryMinutes, setExpiryMinutes] = useState<number>(0)
-  const prevResultsLenRef = useRef(0)
+  const { isKeyVerified, setStatus, openApiKeyModal } = useAppContext();
 
-  // 仅在上传结果从 0 变为非 0 时自动打开侧边栏
-  useEffect(() => {
-    if (uploadResults.length > 0 && prevResultsLenRef.current === 0) {
-      setShowResultSidebar(true)
-      setShowPreviewSidebar(false)
-    }
-    prevResultsLenRef.current = uploadResults.length
-  }, [uploadResults])
-
-  // 监听文件选择，当有文件选择时，打开预览侧边栏
-  useEffect(() => {
-    if (fileDetails.length > 0 && !showPreviewSidebar) {
-      setShowPreviewSidebar(true)
-    } else if (fileDetails.length === 0) {
-      setShowPreviewSidebar(false)
-    }
-  }, [fileDetails, showPreviewSidebar])
+  const [isUploading, setIsUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadResults, setUploadResults] = useState<UploadResult[]>([]);
+  const [showResultSidebar, setShowResultSidebar] = useState(false);
+  const [maxUploadCount, setMaxUploadCount] = useState(DEFAULT_MAX_UPLOAD_COUNT);
+  const [fileDetails, setFileDetails] = useState<PendingUploadFile[]>([]);
+  const [exceedsLimit, setExceedsLimit] = useState(false);
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
+  const [expiryMinutes, setExpiryMinutes] = useState<number>(0);
+  const progressResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const fileDetailsRef = useRef<PendingUploadFile[]>(fileDetails);
 
   useEffect(() => {
-    const checkApiKey = async () => {
-      const apiKey = getApiKey()
-      if (!apiKey) {
-        setShowApiKeyModal(true)
-        setIsKeyVerified(false)
-        return
+    fileDetailsRef.current = fileDetails;
+  }, [fileDetails]);
+
+  useEffect(() => {
+    return () => {
+      if (progressResetTimerRef.current) {
+        clearTimeout(progressResetTimerRef.current);
       }
+    };
+  }, []);
 
-      try {
-        const isValid = await validateApiKey(apiKey)
-        if (!isValid) {
-          setShowApiKeyModal(true)
-          setIsKeyVerified(false)
-          setStatus({
-            type: 'error',
-            message: 'API Key无效,请重新验证'
-          })
-        } else {
-          setIsKeyVerified(true)
-        }
-      } catch (error) {
-        console.error("API Key验证失败:", error)
-        setShowApiKeyModal(true)
-        setIsKeyVerified(false)
-        setStatus({
-          type: 'error',
-          message: 'API Key验证失败,请重试'
-        })
+  const fetchTags = useCallback(async () => {
+    try {
+      const response = await api.get<{ tags: string[] }>('/api/tags');
+      if (Array.isArray(response?.tags)) {
+        setAvailableTags(response.tags);
       }
+    } catch (error) {
+      console.error('获取标签失败:', error);
     }
-
-    checkApiKey()
-  }, [])
+  }, []);
 
   useEffect(() => {
-    // 获取配置
     const fetchConfig = async () => {
       try {
-        const response = await api.request<ConfigSettings>('/api/config')
-        setMaxUploadCount(response.maxUploadCount)
-        // 这里可以处理其他配置项，如果需要在前端使用
-        // 例如：如果需要展示高级设置选项
+        const response = await api.request<ConfigSettings>('/api/config');
+        if (response && typeof response.maxUploadCount === 'number' && response.maxUploadCount > 0) {
+          setMaxUploadCount(response.maxUploadCount);
+        }
       } catch (error) {
-        console.error('Failed to fetch config:', error)
-        // 如果获取失败，使用默认值
-        setMaxUploadCount(DEFAULT_MAX_UPLOAD_COUNT)
+        console.error('Failed to fetch config:', error);
+        setMaxUploadCount(DEFAULT_MAX_UPLOAD_COUNT);
       }
-    }
+    };
 
-    fetchConfig()
-  }, [])
+    fetchConfig();
+  }, []);
 
-  const handleUpload = async () => {
-    const selectedFiles = fileDetails.map(item => item.file)
-    
-    if (selectedFiles.length === 0) return
+  useEffect(() => {
+    fetchTags();
+  }, [fetchTags, isKeyVerified]);
 
-    const apiKey = getApiKey()
-    if (!apiKey) {
-      setShowApiKeyModal(true)
-      return
-    }
+  const handleAddFiles = useCallback(
+    (incoming: File[]) => {
+      if (incoming.length === 0) return;
 
-    setIsUploading(true)
-    setUploadProgress(0)
-    setStatus(null)
-
-    let progressInterval: NodeJS.Timeout | null = null
-
-    try {
-      progressInterval = setInterval(() => {
-        setUploadProgress(prev => {
-          if (prev >= 90) {
-            if (progressInterval) clearInterval(progressInterval)
-            return prev
-          }
-          return prev + 5
-        })
-      }, 300)
-
-      // 添加过期时间参数
-      const formData = new FormData()
-      selectedFiles.forEach(file => {
-        formData.append('images[]', file)
-      })
-
-      // 添加过期时间参数（分钟）
-      formData.append('expiryMinutes', expiryMinutes.toString())
-
-      // 添加标签参数
-      if (selectedTags.length > 0) {
-        formData.append('tags', selectedTags.join(','))
-      }
-
-      // 使用自定义上传方法
-      const result = await api.request<UploadResponse>('/api/upload', {
-        method: 'POST',
-        body: formData,
-      })
-
-      clearInterval(progressInterval)
-      setUploadProgress(100)
-
-      const resultsWithIds = result.results.map(item => {
-        // Extract the real image ID from the original URL if available
-        let imageId = Math.random().toString(36).substring(2) // Default to random ID
-        let path = item.urls?.original || ''
-
-        if (item.urls?.original) {
-          const urlParts = item.urls.original.split('/')
-          const filename = urlParts[urlParts.length - 1]
-          const lastDot = filename.lastIndexOf('.')
-          if (lastDot > 0) {
-            imageId = filename.substring(0, lastDot)
-          }
-        }
-
-        return {
-          ...item,
-          id: imageId,
-          path
-        }
-      })
-
-      setUploadResults(resultsWithIds)
-      const successCount = resultsWithIds.filter(r => r.status === 'success').length
-      const errorCount = resultsWithIds.filter(r => r.status === 'error').length
-      const totalCount = resultsWithIds.length
-
-      setStatus({
-        type: errorCount === 0 ? 'success' : 'warning',
-        message: `上传完成：共${totalCount}张，${successCount}张成功，${errorCount}张失败`
-      })
-      
-      // 重置文件详情，清空上传队列
-      setFileDetails([])
-    } catch (error) {
-      let errorMessage = '上传失败，请重试'
-
-      if (error instanceof Error) {
-        if (error.message.includes('超过最大上传数量') || error.message.includes('maximum upload')) {
-          errorMessage = `上传失败：超过最大上传数量限制（${maxUploadCount}张图片）`
-        } else {
-          errorMessage = `上传失败：${error.message}`
-        }
-      }
-
-      setStatus({
-        type: 'error',
-        message: errorMessage
-      })
-    } finally {
-      if (progressInterval) clearInterval(progressInterval)
-      setIsUploading(false)
-      setTimeout(() => setUploadProgress(0), 1000)
-    }
-  }
-
-  const handleDeleteImage = async (id: string) => {
-    try {
-      const image = uploadResults.find((img) => img.id === id);
-      if (!image || !image.urls?.original) return;
-
-      // Extract the real image ID from the original URL
-      // The original URL would be like: /images/original/landscape/filename.jpg
-      // or /images/original/portrait/filename.jpg
-      const urlParts = image.urls.original.split('/');
-      const filename = urlParts[urlParts.length - 1];
-      const lastDot = filename.lastIndexOf('.');
-      const fileId = lastDot > 0 ? filename.substring(0, lastDot) : filename;
-
-      const response = await api.post<{ success: boolean; message: string }>(
-        "/api/delete-image",
-        {
-          id: fileId
-        }
+      const current = fileDetailsRef.current;
+      const existingKeys = new Set(
+        current.map((item) => `${item.file.name}|${item.file.size}|${item.file.lastModified}`)
       );
 
-      if (response.success) {
-        // From current list remove the deleted image
-        setUploadResults(prev => {
-          const next = prev.filter(item => item.id !== id);
-          // If after deletion no images are left, close the sidebar
-          if (next.length === 0) {
-            setShowResultSidebar(false);
-          }
-          return next;
-        });
+      const additions: PendingUploadFile[] = [];
+      let skippedDuplicate = 0;
 
-        setStatus({
-          type: 'success',
-          message: response.message
-        });
-      } else {
-        setStatus({
-          type: 'error',
-          message: response.message
-        });
+      for (const file of incoming) {
+        const key = `${file.name}|${file.size}|${file.lastModified}`;
+        if (existingKeys.has(key)) {
+          skippedDuplicate += 1;
+          continue;
+        }
+        existingKeys.add(key);
+        additions.push({ id: createPendingId(), file });
+      }
+
+      if (additions.length === 0) {
+        if (skippedDuplicate > 0) {
+          showToast('所选图片已在队列中', 'info');
+        }
+        return;
+      }
+
+      const combined = [...current, ...additions];
+      const overLimit = combined.length > maxUploadCount;
+      const next = overLimit ? combined.slice(0, maxUploadCount) : combined;
+
+      fileDetailsRef.current = next;
+      setFileDetails(next);
+      setExceedsLimit(overLimit);
+
+      if (overLimit) {
+        showToast(`单次最多 ${maxUploadCount} 张`, 'info');
+      }
+    },
+    [maxUploadCount]
+  );
+
+  const handleRemoveFile = useCallback((id: string) => {
+    setFileDetails((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      fileDetailsRef.current = next;
+      return next;
+    });
+    setExceedsLimit(false);
+  }, []);
+
+  const handleRemoveAllFiles = useCallback(() => {
+    fileDetailsRef.current = [];
+    setFileDetails([]);
+    setExceedsLimit(false);
+  }, []);
+
+  const handleUpload = async () => {
+    const queue = fileDetailsRef.current;
+    if (queue.length === 0 || isUploading) return;
+
+    if (!isKeyVerified) {
+      openApiKeyModal();
+      return;
+    }
+
+    if (progressResetTimerRef.current) {
+      clearTimeout(progressResetTimerRef.current);
+      progressResetTimerRef.current = null;
+    }
+
+    setIsUploading(true);
+    setUploadProgress(0);
+    setStatus(null);
+
+    try {
+      const formData = new FormData();
+      queue.forEach((item) => {
+        formData.append('images[]', item.file);
+      });
+      formData.append('expiryMinutes', expiryMinutes.toString());
+      if (selectedTags.length > 0) {
+        formData.append('tags', selectedTags.join(','));
+      }
+
+      const result = await api.uploadWithProgress<UploadResponse>(
+        '/api/upload',
+        formData,
+        (percent) => setUploadProgress(percent)
+      );
+
+      const rawResults = Array.isArray(result?.results) ? result.results : [];
+      const resultsWithIds: UploadResult[] = rawResults.map((item, idx) => {
+        const extractedId = extractImageIdFromUrl(item.urls?.original);
+        return {
+          ...item,
+          id: extractedId || item.id || `upload-${Date.now()}-${idx}`,
+          path: item.urls?.original || item.path || '',
+        };
+      });
+
+      setUploadProgress(100);
+      setUploadResults(resultsWithIds);
+
+      const successCount = resultsWithIds.filter((r) => r.status === 'success').length;
+      const errorCount = resultsWithIds.filter((r) => r.status === 'error').length;
+      const totalCount = resultsWithIds.length;
+
+      const summary = `上传完成：共 ${totalCount} 张，${successCount} 张成功，${errorCount} 张失败`;
+      setStatus({
+        type: errorCount === 0 ? 'success' : successCount === 0 ? 'error' : 'warning',
+        message: summary,
+      });
+      showToast(
+        errorCount === 0 ? `已上传 ${successCount} 张` : summary,
+        errorCount === 0 ? 'success' : 'error'
+      );
+
+      handleRemoveAllFiles();
+      if (resultsWithIds.length > 0) {
+        setShowResultSidebar(true);
+      }
+      if (selectedTags.length > 0) {
+        fetchTags();
       }
     } catch (error) {
-      console.error('删除失败:', error);
-      setStatus({
-        type: 'error',
-        message: '删除失败，请重试'
-      });
+      let errorMessage = '上传失败，请重试';
+      if (error instanceof Error) {
+        if (
+          error.message.includes('超过最大上传数量') ||
+          error.message.includes('maximum upload')
+        ) {
+          errorMessage = `上传失败：超过最大上传数量限制（${maxUploadCount} 张图片）`;
+        } else {
+          errorMessage = `上传失败：${error.message}`;
+        }
+      }
+      setStatus({ type: 'error', message: errorMessage });
+      showToast(errorMessage, 'error');
+    } finally {
+      setIsUploading(false);
+      progressResetTimerRef.current = setTimeout(() => {
+        setUploadProgress(0);
+      }, 900);
     }
-  }
+  };
 
-  // 文件选择、删除和清空处理函数
-  const handleFilesSelected = (files: { id: string, file: File }[]) => {
-    setFileDetails(files);
-  }
+  const handleDeleteImage = async (id: string) => {
+    const image = uploadResults.find((img) => img.id === id);
+    const fileId = extractImageIdFromUrl(image?.urls?.original) || id;
 
-  const handleRemoveFile = (id: string) => {
-    const updatedFiles = fileDetails.filter(item => item.id !== id);
-    setFileDetails(updatedFiles);
-    
-    // 如果没有文件了，可以选择关闭侧边栏
-    if (updatedFiles.length === 0) {
-      setShowPreviewSidebar(false);
+    const response = await api.post<{ success: boolean; message: string }>(
+      '/api/delete-image',
+      { id: fileId }
+    );
+
+    if (!response?.success) {
+      const msg = response?.message || '删除失败，请重试';
+      setStatus({ type: 'error', message: msg });
+      showToast(msg, 'error');
+      throw new Error(msg);
     }
-  }
 
-  const handleRemoveAllFiles = () => {
-    setFileDetails([]);
-    setShowPreviewSidebar(false);
-  }
+    setUploadResults((prev) => {
+      const next = prev.filter((item) => item.id !== id);
+      if (next.length === 0) {
+        setShowResultSidebar(false);
+      }
+      return next;
+    });
 
-  // 更新标签
-  const handleTagsChange = (tags: string[]) => {
-    setSelectedTags(tags);
-  }
-
-  // 切换侧边栏状态
-  const togglePreviewSidebar = () => {
-    setShowPreviewSidebar(!showPreviewSidebar);
-  }
-
-  // 计算主内容的样式，根据侧边栏是否打开调整内容区域
-  const mainContentStyle = { margin: '0 auto' };
+    const msg = response.message || '图片已删除';
+    setStatus({ type: 'success', message: msg });
+    showToast(msg, 'success');
+  };
 
   return (
-    <div className="max-w-4xl mx-auto px-6 py-8" style={mainContentStyle}>
-      <Header onApiKeyClick={() => setShowApiKeyModal(true)} isKeyVerified={isKeyVerified} />
-
+    <>
       <UploadSection
+        files={fileDetails}
+        onAddFiles={handleAddFiles}
+        onRemoveFile={handleRemoveFile}
+        onRemoveAll={handleRemoveAllFiles}
         onUpload={handleUpload}
         isUploading={isUploading}
+        uploadProgress={uploadProgress}
         maxUploadCount={maxUploadCount}
-        onFilesSelected={handleFilesSelected}
-        onTogglePreview={togglePreviewSidebar}
-        isPreviewOpen={showPreviewSidebar}
-        fileCount={fileDetails.length}
-        existingFiles={fileDetails}
-        expiryMinutes={expiryMinutes}
+        exceedsLimit={exceedsLimit}
         setExpiryMinutes={setExpiryMinutes}
-        onTagsChange={handleTagsChange}
+        selectedTags={selectedTags}
+        availableTags={availableTags}
+        onTagsChange={setSelectedTags}
       />
 
-      {/* 只有在有上传结果且结果侧边栏关闭时显示 */}
-      {uploadResults.length > 0 && !showResultSidebar && (
-        <motion.button
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          whileHover={{ scale: 1.1 }}
-          onClick={() => setShowResultSidebar(true)}
-          className="fixed bottom-6 right-6 bg-indigo-600 dark:bg-indigo-500 text-white rounded-full p-3 shadow-lg hover:shadow-xl transition-all z-20 flex items-center justify-center"
-          title="查看已上传图片"
-        >
-          <div className="relative">
-            <ImageIcon className="h-6 w-6" />
-            <span className="absolute -top-2 -right-2 bg-red-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">{uploadResults.length}</span>
-          </div>
-        </motion.button>
-      )}
+      <AnimatePresence>
+        {uploadResults.length > 0 && !showResultSidebar && (
+          <motion.button
+            key="fab-results"
+            type="button"
+            initial={{ opacity: 0, scale: 0.9 }}
+            animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: 0.9 }}
+            onClick={() => setShowResultSidebar(true)}
+            aria-label="查看上传结果"
+            title="查看上传结果"
+            className="if-btn-primary fixed bottom-6 right-6 px-4 py-2.5 z-20 flex items-center gap-2 text-xs"
+          >
+            <ImageIcon className="h-4 w-4" />
+            <span className="tabular-nums">结果 {uploadResults.length}</span>
+          </motion.button>
+        )}
+      </AnimatePresence>
 
-      {/* 只有在有待上传图片且预览侧边栏关闭时显示 */}
-      {fileDetails.length > 0 && !showPreviewSidebar && (
-        <motion.button
-          initial={{ opacity: 0, scale: 0.8 }}
-          animate={{ opacity: 1, scale: 1 }}
-          whileHover={{ scale: 1.1 }}
-          onClick={() => setShowPreviewSidebar(true)}
-          className="fixed bottom-20 right-6 bg-indigo-500 dark:bg-indigo-400 text-white rounded-full p-3 shadow-lg hover:shadow-xl transition-all z-20 flex items-center justify-center"
-          title="查看待上传图片"
-        >
-          <div className="relative">
-            <PlusCircledIcon className="h-6 w-6" />
-            <span className="absolute -top-2 -right-2 bg-green-500 text-white text-xs rounded-full w-5 h-5 flex items-center justify-center">{fileDetails.length}</span>
-          </div>
-        </motion.button>
-      )}
-
-      {isUploading && <UploadProgress progress={uploadProgress} />}
-
-      {/* 上传结果侧边栏 */}
       <ImageSidebar
         isOpen={showResultSidebar}
         results={uploadResults}
         onClose={() => setShowResultSidebar(false)}
         onDelete={handleDeleteImage}
       />
-
-      {/* 待上传图片预览侧边栏 */}
-      <PreviewSidebar
-        files={fileDetails}
-        onRemoveFile={handleRemoveFile}
-        onRemoveAll={handleRemoveAllFiles}
-        isOpen={showPreviewSidebar}
-        onClose={() => setShowPreviewSidebar(false)}
-        onUpload={handleUpload}
-        isUploading={isUploading}
-      />
-
-      <ApiKeyModal
-        isOpen={showApiKeyModal}
-        onClose={() => setShowApiKeyModal(false)}
-        onSuccess={(apiKey) => {
-          setApiKey(apiKey)
-          setShowApiKeyModal(false)
-          setIsKeyVerified(true)
-          setStatus({
-            type: 'success',
-            message: 'API Key验证成功！'
-          })
-        }}
-      />
-    </div>
-  )
+    </>
+  );
 }

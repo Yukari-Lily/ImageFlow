@@ -1,119 +1,123 @@
-'use client'
+'use client';
 
-import { useState } from 'react'
-import { TagIcon, PlusIcon, Cross1Icon } from '../ui/icons'
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { TagIcon, PlusIcon, Cross1Icon } from '../ui/icons';
+import { SelectMenu } from '../ui/SelectMenu';
 
 interface TagSelectorProps {
-  selectedTags: string[]
-  availableTags: string[]
-  onTagsChange: (tags: string[]) => void
-  onNewTagCreated?: () => void
+  selectedTags: string[];
+  availableTags: string[];
+  onTagsChange: (tags: string[]) => void;
 }
 
-export default function TagSelector({ selectedTags, availableTags, onTagsChange, onNewTagCreated }: TagSelectorProps) {
-  const [inputTag, setInputTag] = useState('')
+export default function TagSelector({
+  selectedTags,
+  availableTags,
+  onTagsChange,
+}: TagSelectorProps) {
+  const [inputTag, setInputTag] = useState('');
 
-  // 处理标签选择变更
-  const handleTagChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const tag = e.target.value
+  const handleTagPick = (tag: string) => {
     if (tag && !selectedTags.includes(tag)) {
-      onTagsChange([...selectedTags, tag])
+      onTagsChange([...selectedTags, tag]);
     }
-    // 重置选择框
-    e.target.value = ''
-  }
+  };
 
-  // 处理标签移除
   const handleRemoveTag = (tag: string) => {
-    onTagsChange(selectedTags.filter(t => t !== tag))
-  }
+    onTagsChange(selectedTags.filter((t) => t !== tag));
+  };
 
-  // 处理自定义标签输入
-  const handleTagInput = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setInputTag(e.target.value)
-  }
-
-  // 添加自定义标签
   const handleAddTag = () => {
-    if (inputTag.trim() && !selectedTags.includes(inputTag.trim())) {
-      onTagsChange([...selectedTags, inputTag.trim()])
-      setInputTag('')
-      // 通知父组件有新标签被创建
-      if (onNewTagCreated) {
-        onNewTagCreated()
-      }
+    const trimmed = inputTag.trim();
+    if (trimmed && !selectedTags.includes(trimmed)) {
+      onTagsChange([...selectedTags, trimmed]);
+      setInputTag('');
     }
-  }
+  };
 
-  // 处理回车键添加标签
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Enter') {
-      e.preventDefault()
-      handleAddTag()
+      e.preventDefault();
+      handleAddTag();
     }
-  }
+  };
+
+  const selectableTags = availableTags
+    .filter((tag) => !selectedTags.includes(tag))
+    .map((tag) => ({ value: tag, label: `#${tag}` }));
 
   return (
-    <div className="mb-6">
-      <div className="flex items-center gap-2 mb-2 flex-wrap">
-        <div className="flex items-center shrink-0">
-          <TagIcon className="h-5 w-5 mr-2 text-indigo-500" />
-          <span className="text-sm font-medium text-gray-700 dark:text-gray-300">标签：</span>
-        </div>
+    <div className="space-y-1.5">
+      <div className="flex items-center text-xs font-medium text-[color:var(--fg-muted)]">
+        <TagIcon className="h-3.5 w-3.5 mr-1.5 text-indigo-400" />
+        <span>标签</span>
+      </div>
 
-        <div className="flex-1 min-w-0 flex gap-2 flex-wrap sm:flex-nowrap">
-          <select
-            onChange={handleTagChange}
-            value=""
-            className="w-full sm:w-auto sm:flex-1 px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-600 text-sm shadow-sm min-w-0"
+      <div className="space-y-2">
+        <SelectMenu
+          value=""
+          options={selectableTags}
+          placeholder={selectableTags.length > 0 ? '选择标签...' : '暂无可选标签'}
+          ariaLabel="选择已有标签"
+          onChange={handleTagPick}
+        />
+
+        <div className="flex min-w-0 w-full">
+          <input
+            type="text"
+            value={inputTag}
+            onChange={(e) => setInputTag(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="新增标签"
+            className="if-input flex-1 min-w-0 h-10 px-3 text-sm rounded-r-none border-r-0"
+          />
+          <button
+            type="button"
+            onClick={handleAddTag}
+            aria-label="添加标签"
+            className="if-btn-primary h-10 px-3.5 rounded-l-none rounded-r-xl flex items-center shrink-0"
           >
-            <option value="">选择标签...</option>
-            {availableTags
-              .filter(tag => !selectedTags.includes(tag))
-              .map(tag => (
-                <option key={tag} value={tag}>{tag}</option>
-              ))}
-          </select>
-
-          <div className="flex min-w-0 w-full sm:w-auto">
-            <input
-              type="text"
-              value={inputTag}
-              onChange={handleTagInput}
-              onKeyDown={handleKeyDown}
-              placeholder="自定义标签"
-              className="flex-1 min-w-0 px-3 py-2 rounded-l-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-600 text-sm shadow-sm"
-            />
-            <button
-              type="button"
-              onClick={handleAddTag}
-              className="px-3 py-2 rounded-r-lg bg-gradient-to-r from-indigo-500 to-purple-500 hover:from-indigo-600 hover:to-purple-600 text-white font-medium transition-colors duration-200 text-sm flex items-center shrink-0"
-            >
-              <PlusIcon className="h-4 w-4" />
-            </button>
-          </div>
+            <PlusIcon className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
-      {selectedTags.length > 0 && (
-        <div className="flex flex-wrap gap-2 mt-2">
-          {selectedTags.map(tag => (
-            <div
-              key={tag}
-              className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white px-3 py-1 rounded-full text-sm font-medium flex items-center shadow-sm"
-            >
-              <span>{tag}</span>
-              <button
-                type="button"
-                onClick={() => handleRemoveTag(tag)}
-                className="ml-1.5 rounded-full p-0.5 hover:bg-white/20 transition-colors"
-              >
-                <Cross1Icon className="h-3.5 w-3.5" />
-              </button>
+      <AnimatePresence initial={false}>
+        {selectedTags.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: 'auto' }}
+            exit={{ opacity: 0, height: 0 }}
+            className="overflow-hidden"
+          >
+            <div className="flex flex-wrap gap-1.5 pt-1.5">
+              <AnimatePresence initial={false}>
+                {selectedTags.map((tag) => (
+                  <motion.span
+                    key={tag}
+                    initial={{ opacity: 0, scale: 0.9 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.9 }}
+                    transition={{ duration: 0.14 }}
+                    className="px-2.5 py-1 rounded-lg bg-[color:var(--accent-soft)] text-[color:var(--accent-text)] text-xs font-medium inline-flex items-center gap-1.5"
+                  >
+                    <span>#{tag}</span>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveTag(tag)}
+                      aria-label={`移除标签 ${tag}`}
+                      className="rounded p-0.5 hover:bg-black/10 dark:hover:bg-white/15 transition-colors"
+                    >
+                      <Cross1Icon className="h-3 w-3" />
+                    </button>
+                  </motion.span>
+                ))}
+              </AnimatePresence>
             </div>
-          ))}
-        </div>
-      )}
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
-  )
+  );
 }

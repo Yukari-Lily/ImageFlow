@@ -1,90 +1,90 @@
-"use client";
+'use client';
 
-import Image from "next/image";
-import { useState, useCallback, useRef, memo } from "react";
-import { ImageFile } from "../types";
-import { getFullUrl } from "../utils/baseUrl";
-import { LoadingSpinner } from "./LoadingSpinner";
-import { getFormatLabel, getOrientationLabel, formatFileSize } from "../utils/imageUtils";
-import ContextMenu, { ContextMenuGroup } from "./ContextMenu";
-import { showToast } from "./ToastContainer";
+import Image from 'next/image';
+import { useState, useCallback, useEffect, useRef, memo } from 'react';
+import type { ImageFile } from '../types';
+import { getFullUrl } from '../utils/baseUrl';
+import { getFormatLabel, getOrientationLabel } from '../utils/imageUtils';
+import ContextMenu, { ContextMenuGroup } from './ContextMenu';
+import { showToast } from './ToastContainer';
 import {
   copyOriginalUrl,
   copyWebpUrl,
   copyAvifUrl,
   copyMarkdownLink,
   copyHtmlImgTag,
-} from "../utils/copyImageUtils";
-import { copyToClipboard } from "../utils/clipboard";
-import { 
-  ClipboardCopyIcon, 
-  EyeOpenIcon, 
+} from '../utils/copyImageUtils';
+import { copyToClipboard } from '../utils/clipboard';
+import {
+  ClipboardCopyIcon,
+  EyeOpenIcon,
   TrashIcon,
   FileIcon,
   CheckIcon,
   Cross1Icon,
-  CopyIcon
+  CopyIcon,
 } from './ui/icons';
+
+function getCardAspectStyle(image: ImageFile): React.CSSProperties {
+  if (image.width && image.height && image.width > 0 && image.height > 0) {
+    const raw = image.width / image.height;
+    const clamped = Math.min(2.2, Math.max(0.55, raw));
+    return { aspectRatio: `${clamped}` };
+  }
+  switch (image.orientation.toLowerCase()) {
+    case 'portrait':
+      return { aspectRatio: '3 / 4' };
+    case 'landscape':
+      return { aspectRatio: '4 / 3' };
+    case 'square':
+      return { aspectRatio: '1 / 1' };
+    default:
+      return { aspectRatio: '4 / 3' };
+  }
+}
 
 const ImageCard = memo(function ImageCard({
   image,
-  onClick,
+  onSelect,
   onDelete,
 }: {
   image: ImageFile;
-  onClick: () => void;
+  onSelect: (image: ImageFile) => void;
   onDelete: (id: string) => Promise<void>;
 }) {
-  const [copyStatus, setCopyStatus] = useState<"idle" | "copied" | "error">(
-    "idle"
-  );
-  const [isHovered, setIsHovered] = useState(false);
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'error'>('idle');
   const [isLoading, setIsLoading] = useState(true);
-  const isGif = image.format.toLowerCase() === "gif";
-  const cardRef = useRef<HTMLDivElement>(null);
+  const [hasError, setHasError] = useState(false);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isGif = image.format.toLowerCase() === 'gif';
 
-  // 右键菜单状态
   const [contextMenu, setContextMenu] = useState({
     isOpen: false,
     x: 0,
     y: 0,
   });
 
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
   const handleImageLoad = useCallback(() => {
     setIsLoading(false);
   }, []);
 
-  // 根据方向确定高度类和比例
-  const getHeightAndAspectRatio = (orientation: string) => {
-    switch (orientation.toLowerCase()) {
-      case "portrait":
-        return {
-          heightClass: "h-auto",
-          aspectRatio: "aspect-[3/4]",
-        };
-      case "landscape":
-        return {
-          heightClass: "h-auto",
-          aspectRatio: "aspect-[4/3]",
-        };
-      case "square":
-        return {
-          heightClass: "h-auto",
-          aspectRatio: "aspect-square",
-        };
-      default:
-        return {
-          heightClass: "h-auto",
-          aspectRatio: "aspect-auto",
-        };
-    }
-  };
+  const handleImageError = useCallback(() => {
+    setIsLoading(false);
+    setHasError(true);
+  }, []);
 
-  const { heightClass, aspectRatio } = getHeightAndAspectRatio(
-    image.orientation
-  );
+  const handleOpen = useCallback(() => {
+    onSelect(image);
+  }, [onSelect, image]);
 
-  // 处理右键菜单
   const handleContextMenu = (e: React.MouseEvent) => {
     e.preventDefault();
     setContextMenu({
@@ -94,215 +94,217 @@ const ImageCard = memo(function ImageCard({
     });
   };
 
-  // 关闭右键菜单
-  const closeContextMenu = () => {
-    setContextMenu({
-      ...contextMenu,
-      isOpen: false,
-    });
-  };
+  const closeContextMenu = useCallback(() => {
+    setContextMenu((prev) => ({ ...prev, isOpen: false }));
+  }, []);
 
-  // 复制回调
   const handleCopy = async (type: string) => {
     try {
       let success = false;
-
       switch (type) {
-        case "original":
+        case 'original':
           success = await copyOriginalUrl(image);
           break;
-        case "webp":
+        case 'webp':
           success = await copyWebpUrl(image);
           break;
-        case "avif":
+        case 'avif':
           success = await copyAvifUrl(image);
           break;
-        case "markdown":
+        case 'markdown':
           success = await copyMarkdownLink(image);
           break;
-        case "html":
+        case 'html':
           success = await copyHtmlImgTag(image);
           break;
       }
-
-      if (success) {
-        showToast("复制成功", "success");
-      } else {
-        showToast("复制失败", "error");
-      }
+      showToast(success ? '已复制' : '复制失败', success ? 'success' : 'error');
     } catch (error) {
-      showToast("复制失败", "error");
-      console.error("复制错误:", error);
+      showToast('复制失败', 'error');
+      console.error('复制错误:', error);
     }
   };
 
-  // 删除图片
   const handleDelete = async (e: React.MouseEvent) => {
     e.stopPropagation();
     try {
       await onDelete(image.id);
-      showToast("图片已删除", "success");
     } catch (error) {
-      showToast("删除失败", "error");
-      console.error("删除失败:", error);
+      console.error('删除失败:', error);
     }
   };
 
-  // 右键菜单项
   const menuGroups: ContextMenuGroup[] = [
     {
-      id: "copy",
+      id: 'copy',
       items: [
         {
-          id: "copy-original",
+          id: 'copy-original',
           label: `复制原始链接 (${image.format.toUpperCase()})`,
-          onClick: () => handleCopy("original"),
-          icon: <ClipboardCopyIcon className="h-4 w-4" />,
+          onClick: () => handleCopy('original'),
+          icon: <ClipboardCopyIcon className="h-3.5 w-3.5" />,
         },
         {
-          id: "copy-webp",
-          label: "复制WebP链接",
-          onClick: () => handleCopy("webp"),
-          icon: <ClipboardCopyIcon className="h-4 w-4" />,
+          id: 'copy-webp',
+          label: '复制 WebP 链接',
+          onClick: () => handleCopy('webp'),
+          icon: <ClipboardCopyIcon className="h-3.5 w-3.5" />,
           disabled: !image.urls?.webp,
         },
         {
-          id: "copy-avif",
-          label: "复制AVIF链接",
-          onClick: () => handleCopy("avif"),
-          icon: <ClipboardCopyIcon className="h-4 w-4" />,
+          id: 'copy-avif',
+          label: '复制 AVIF 链接',
+          onClick: () => handleCopy('avif'),
+          icon: <ClipboardCopyIcon className="h-3.5 w-3.5" />,
           disabled: !image.urls?.avif,
         },
       ],
     },
     {
-      id: "format",
+      id: 'format',
       items: [
         {
-          id: "copy-markdown",
-          label: "复制Markdown标签",
-          onClick: () => handleCopy("markdown"),
-          icon: <FileIcon className="h-4 w-4" />,
+          id: 'copy-markdown',
+          label: '复制 Markdown',
+          onClick: () => handleCopy('markdown'),
+          icon: <FileIcon className="h-3.5 w-3.5" />,
         },
         {
-          id: "copy-html",
-          label: "复制HTML标签",
-          onClick: () => handleCopy("html"),
-          icon: <FileIcon className="h-4 w-4" />,
+          id: 'copy-html',
+          label: '复制 HTML',
+          onClick: () => handleCopy('html'),
+          icon: <FileIcon className="h-3.5 w-3.5" />,
         },
       ],
     },
     {
-      id: "actions",
+      id: 'actions',
       items: [
         {
-          id: "preview",
-          label: "预览图片",
-          onClick: onClick,
-          icon: <EyeOpenIcon className="h-4 w-4" />,
+          id: 'preview',
+          label: '大图查看',
+          onClick: handleOpen,
+          icon: <EyeOpenIcon className="h-3.5 w-3.5" />,
         },
         {
-          id: "delete",
-          label: "删除图片",
+          id: 'delete',
+          label: '删除图片',
           onClick: handleDelete,
           danger: true,
-          icon: <TrashIcon className="h-4 w-4" />,
+          icon: <TrashIcon className="h-3.5 w-3.5" />,
         },
       ],
     },
   ];
 
+  const displaySrc = getFullUrl(isGif ? image.url : image.urls?.webp || image.url);
+  const metaText = [
+    getFormatLabel(image.format),
+    image.width && image.height
+      ? `${image.width}×${image.height}`
+      : getOrientationLabel(image.orientation),
+  ].join(' · ');
+
   return (
     <>
-      <div
-        ref={cardRef}
-        className="rounded-xl shadow-lg overflow-hidden group cursor-pointer border border-gray-100 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-500 hover:shadow-xl h-full will-change-transform"
-        style={{ transform: isHovered ? 'translateY(-4px)' : 'translateY(0)', transition: 'transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out' }}
-        onClick={onClick}
-        onMouseEnter={() => setIsHovered(true)}
-        onMouseLeave={() => setIsHovered(false)}
+      <figure
+        className="if-card group relative cursor-pointer m-0"
+        onClick={handleOpen}
         onContextMenu={handleContextMenu}
       >
         <div
-          className={`relative ${heightClass} ${aspectRatio} overflow-hidden bg-gray-100 dark:bg-gray-900 w-full`}
+          className="relative overflow-hidden w-full"
+          style={getCardAspectStyle(image)}
         >
-          {isGif ? (
+          {isLoading && !hasError && (
+            <div className="absolute inset-0 skeleton-shimmer" />
+          )}
+
+          {hasError ? (
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-[color:var(--fg-subtle)] p-4 text-center">
+              <FileIcon className="h-6 w-6 mb-1.5 opacity-60" />
+              <span className="text-xs">无法加载</span>
+            </div>
+          ) : isGif ? (
             <img
-              src={getFullUrl(image.url)}
+              src={displaySrc}
               alt={image.filename}
+              loading="lazy"
               onLoad={handleImageLoad}
-              className={`w-full h-full object-cover transition-opacity duration-200 will-change-transform ${
-                isLoading ? "opacity-0" : "opacity-100"
+              onError={handleImageError}
+              className={`w-full h-full object-cover transition-[transform,opacity] duration-500 ease-out group-hover:scale-[1.03] ${
+                isLoading ? 'opacity-0' : 'opacity-100'
               }`}
-              style={{ transform: isHovered ? 'scale(1.05)' : 'scale(1)', transition: 'transform 0.3s ease-out' }}
             />
           ) : (
             <Image
-              src={getFullUrl(image.urls?.webp || image.url)}
+              src={displaySrc}
               alt={image.filename}
               fill
               loading="lazy"
               onLoad={handleImageLoad}
-              className={`object-cover w-full h-full transition-opacity duration-200 will-change-transform ${
-                isLoading ? "opacity-0" : "opacity-100"
+              onError={handleImageError}
+              className={`object-cover w-full h-full transition-[transform,opacity] duration-500 ease-out group-hover:scale-[1.03] ${
+                isLoading ? 'opacity-0' : 'opacity-100'
               }`}
-              style={{ transform: isHovered ? 'scale(1.05)' : 'scale(1)', transition: 'transform 0.3s ease-out' }}
               sizes="(max-width: 640px) 100vw, (max-width: 768px) 50vw, (max-width: 1024px) 33vw, 25vw"
-              quality={75}
+              quality={82}
             />
           )}
 
-          {isLoading && <LoadingSpinner />}
+          {/* 平时画面完全干净；仅 GIF 动图留一枚小巧透明角标 */}
+          {isGif && !isLoading && (
+            <span className="absolute top-2.5 left-2.5 text-[10px] font-semibold tracking-wider px-2 py-0.5 rounded-lg bg-black/50 text-white/95 backdrop-blur-sm pointer-events-none">
+              GIF
+            </span>
+          )}
 
-          {/* Image info overlay */}
-          <div
-            className={`absolute top-0 left-0 right-0 p-3 flex justify-between items-center bg-gradient-to-b from-black/60 to-transparent text-white transition-opacity duration-300 ${
-              isLoading ? "opacity-0" : "opacity-100"
-            }`}
-          >
-            <div className="flex space-x-1">
-              <span
-                className={`text-xs font-medium px-2 py-1 rounded-full backdrop-blur-sm ${
-                  isGif ? "bg-green-500/70" : "bg-blue-500/70"
-                }`}
-              >
-                {getFormatLabel(image.format)}
-              </span>
-              <span className="text-xs font-medium px-2 py-1 rounded-full bg-purple-500/70 backdrop-blur-sm">
-                {getOrientationLabel(image.orientation)}
-              </span>
+          {/* 悬停浮现：底边柔暗渐变 + 文件名/尺寸 + 复制按钮 */}
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/72 via-black/30 to-transparent opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-200" />
+
+          <div className="absolute inset-x-0 bottom-0 p-3 flex items-end justify-between gap-2 opacity-0 translate-y-1 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 transition-all duration-200">
+            <div className="min-w-0 text-white pointer-events-none">
+              <p className="text-xs font-medium truncate drop-shadow-sm" title={image.filename}>
+                {image.filename}
+              </p>
+              <p className="text-[10px] text-white/75 tabular-nums mt-0.5">
+                {metaText}
+              </p>
             </div>
 
             <button
+              type="button"
               onClick={async (e) => {
                 e.stopPropagation();
+                if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
                 try {
-                  const success = await copyToClipboard(getFullUrl(image.urls?.webp || image.url));
-                  setCopyStatus(success ? "copied" : "error");
-                  setTimeout(() => setCopyStatus("idle"), 2000);
+                  const success = await copyToClipboard(
+                    getFullUrl(image.urls?.webp || image.url)
+                  );
+                  setCopyStatus(success ? 'copied' : 'error');
+                  showToast(success ? '已复制链接' : '复制失败', success ? 'success' : 'error');
                 } catch {
-                  setCopyStatus("error");
-                  setTimeout(() => setCopyStatus("idle"), 2000);
+                  setCopyStatus('error');
+                  showToast('复制失败', 'error');
                 }
+                copyTimerRef.current = setTimeout(() => setCopyStatus('idle'), 1800);
               }}
-              className={`p-1.5 rounded-full bg-white/20 backdrop-blur-sm hover:bg-white/40 transition-all duration-200 ${isHovered ? 'opacity-100' : 'opacity-0'}`}
-              title="复制URL"
+              aria-label="复制图片链接"
+              title="复制链接"
+              className="shrink-0 p-2 rounded-lg bg-white/18 hover:bg-white/32 backdrop-blur-md text-white transition-colors"
             >
-              {copyStatus === "idle" && (
-                <CopyIcon className="h-4 w-4" />
+              {copyStatus === 'idle' && <CopyIcon className="h-3.5 w-3.5" />}
+              {copyStatus === 'copied' && (
+                <CheckIcon className="h-3.5 w-3.5 text-emerald-300" />
               )}
-              {copyStatus === "copied" && (
-                <CheckIcon className="h-4 w-4 text-green-400" />
-              )}
-              {copyStatus === "error" && (
-                <Cross1Icon className="h-4 w-4 text-red-400" />
+              {copyStatus === 'error' && (
+                <Cross1Icon className="h-3.5 w-3.5 text-rose-300" />
               )}
             </button>
           </div>
         </div>
-      </div>
+      </figure>
 
-      {/* 右键菜单 */}
       <ContextMenu
         items={menuGroups}
         isOpen={contextMenu.isOpen}

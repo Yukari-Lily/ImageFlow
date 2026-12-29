@@ -1,10 +1,10 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { StatusIcon } from "./ui/icons";
+import { useState, useEffect, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { StatusIcon } from './ui/icons';
 
-export type ToastType = "success" | "error" | "info";
+export type ToastType = 'success' | 'error' | 'info';
 
 interface ToastProps {
   message: string;
@@ -13,52 +13,63 @@ interface ToastProps {
   onClose: () => void;
 }
 
-export default function Toast({ 
-  message, 
-  type = "success", 
-  duration = 2000, 
-  onClose 
+export default function Toast({
+  message,
+  type = 'success',
+  duration = 2000,
+  onClose,
 }: ToastProps) {
   const [isVisible, setIsVisible] = useState(true);
+  const closeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const onCloseRef = useRef(onClose);
 
   useEffect(() => {
-    const timer = setTimeout(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    const hideTimer = setTimeout(() => {
       setIsVisible(false);
-      setTimeout(onClose, 300); // 等待动画结束后关闭
+      closeTimerRef.current = setTimeout(() => {
+        onCloseRef.current();
+      }, 240);
     }, duration);
 
-    return () => clearTimeout(timer);
-  }, [duration, onClose]);
+    return () => {
+      clearTimeout(hideTimer);
+      if (closeTimerRef.current) {
+        clearTimeout(closeTimerRef.current);
+        closeTimerRef.current = null;
+      }
+    };
+  }, [duration]);
 
-  const getIcon = () => {
-    switch (type) {
-      case "success":
-        return <StatusIcon.success className="h-5 w-5" />;
-      case "error":
-        return <StatusIcon.error className="h-5 w-5" />;
-      case "info":
-        return <StatusIcon.info className="h-5 w-5" />;
-      default:
-        return null;
-    }
-  };
+  const icon =
+    type === 'success' ? (
+      <StatusIcon.success className="h-4 w-4" />
+    ) : type === 'error' ? (
+      <StatusIcon.error className="h-4 w-4" />
+    ) : (
+      <StatusIcon.info className="h-4 w-4" />
+    );
 
   return (
-    <AnimatePresence>
-      {isVisible && (
-        <motion.div
-          className="fixed bottom-6 left-1/2 transform -translate-x-1/2 z-50"
-          initial={{ opacity: 0, y: 20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 20 }}
-          transition={{ duration: 0.3 }}
-        >
-          <div className="max-w-md p-3 rounded-lg shadow-lg bg-white dark:bg-slate-800 border border-gray-100 dark:border-gray-700 flex items-center">
-            <span className="mr-2">{getIcon()}</span>
-            <span className="text-sm text-gray-700 dark:text-gray-200">{message}</span>
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div className="fixed inset-x-0 bottom-6 flex justify-center px-4 pointer-events-none z-[80]">
+      <AnimatePresence>
+        {isVisible && (
+          <motion.div
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            role="status"
+            className="if-panel max-w-md px-4 py-2 rounded-xl shadow-xl flex items-center gap-2 pointer-events-auto"
+          >
+            <span className="shrink-0">{icon}</span>
+            <span className="text-xs font-medium text-[color:var(--fg)]">{message}</span>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
   );
-} 
+}

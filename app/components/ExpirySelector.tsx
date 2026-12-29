@@ -1,142 +1,127 @@
-'use client'
+'use client';
 
-import { useState, useEffect } from 'react'
-import { ClockIcon } from './ui/icons'
+import { useState, useEffect } from 'react';
+import { ClockIcon } from './ui/icons';
+import { SelectMenu } from './ui/SelectMenu';
 
 interface ExpirySelectorProps {
-  onChange: (minutes: number) => void
+  onChange: (minutes: number) => void;
 }
 
+const OPTION_MINUTES: Record<string, number> = {
+  never: 0,
+  '1m': 1,
+  '1h': 60,
+  '24h': 24 * 60,
+  '7d': 7 * 24 * 60,
+  '30d': 30 * 24 * 60,
+};
+
+const EXPIRY_OPTIONS = [
+  { value: 'never', label: '永不过期' },
+  { value: '1m', label: '1 分钟' },
+  { value: '1h', label: '1 小时' },
+  { value: '24h', label: '1 天' },
+  { value: '7d', label: '7 天' },
+  { value: '30d', label: '30 天' },
+  { value: 'custom', label: '自定义' },
+];
+
+const UNIT_OPTIONS = [
+  { value: 'minutes', label: '分钟' },
+  { value: 'hours', label: '小时' },
+];
+
 export default function ExpirySelector({ onChange }: ExpirySelectorProps) {
-  const [selectedOption, setSelectedOption] = useState<string>('never')
-  const [customValue, setCustomValue] = useState<number>(1)
-  const [timeUnit, setTimeUnit] = useState<'minutes' | 'hours'>('hours')
+  const [selectedOption, setSelectedOption] = useState<string>('never');
+  const [customValue, setCustomValue] = useState<string>('1');
+  const [timeUnit, setTimeUnit] = useState<'minutes' | 'hours'>('hours');
 
   useEffect(() => {
-    onChange(0)
+    onChange(0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, []);
 
-  // 处理选项变更
-  const handleOptionChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const option = e.target.value
-    setSelectedOption(option)
+  const emitCustomMinutes = (raw: string, unit: 'minutes' | 'hours') => {
+    const parsed = parseInt(raw, 10);
+    const valid = !Number.isNaN(parsed) && parsed > 0 ? parsed : 1;
+    onChange(unit === 'minutes' ? valid : valid * 60);
+  };
 
-    let minutes = 0
-    switch (option) {
-      case 'never':
-        minutes = 0
-        break
-      case '1m':
-        minutes = 1
-        break
-      case '1h':
-        minutes = 60
-        break
-      case '24h':
-        minutes = 24 * 60
-        break
-      case '7d':
-        minutes = 7 * 24 * 60
-        break
-      case '30d':
-        minutes = 30 * 24 * 60
-        break
-      case 'custom':
-        // 根据当前选择的时间单位计算分钟数
-        minutes = timeUnit === 'minutes' ? customValue : customValue * 60
-        break
+  const handleOptionChange = (option: string) => {
+    setSelectedOption(option);
+    if (option === 'custom') {
+      emitCustomMinutes(customValue, timeUnit);
+      return;
     }
-    onChange(minutes)
-  }
+    onChange(OPTION_MINUTES[option] ?? 0);
+  };
 
-  // 处理自定义值变更
   const handleCustomValueChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const raw = e.target.value
-    if (raw === '') {
-      setCustomValue(0)
-      return
-    }
-    const value = parseInt(raw)
-    if (!isNaN(value) && value > 0) {
-      setCustomValue(value)
-      if (selectedOption === 'custom') {
-        const minutes = timeUnit === 'minutes' ? value : value * 60
-        onChange(minutes)
-      }
-    }
-  }
-
-  // 失焦时回填默认值
-  const handleCustomValueBlur = () => {
-    if (customValue <= 0) {
-      setCustomValue(1)
-      if (selectedOption === 'custom') {
-        const minutes = timeUnit === 'minutes' ? 1 : 60
-        onChange(minutes)
-      }
-    }
-  }
-
-  // 处理时间单位变更
-  const handleTimeUnitChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
-    const unit = e.target.value as 'minutes' | 'hours'
-    setTimeUnit(unit)
+    const raw = e.target.value;
+    setCustomValue(raw);
     if (selectedOption === 'custom') {
-      // 根据新的时间单位计算分钟数
-      const minutes = unit === 'minutes' ? customValue : customValue * 60
-      onChange(minutes)
+      emitCustomMinutes(raw, timeUnit);
     }
-  }
+  };
+
+  const handleCustomValueBlur = () => {
+    const parsed = parseInt(customValue, 10);
+    if (Number.isNaN(parsed) || parsed <= 0) {
+      setCustomValue('1');
+      if (selectedOption === 'custom') {
+        emitCustomMinutes('1', timeUnit);
+      }
+    }
+  };
+
+  const handleTimeUnitChange = (unitValue: string) => {
+    const unit = unitValue === 'minutes' ? 'minutes' : 'hours';
+    setTimeUnit(unit);
+    if (selectedOption === 'custom') {
+      emitCustomMinutes(customValue, unit);
+    }
+  };
 
   return (
-    <div className="mb-6 flex items-center space-x-4">
-      <div className="flex items-center">
-        <ClockIcon className="h-5 w-5 mr-2 text-indigo-500" />
-        <span className="text-sm font-medium text-gray-700 dark:text-gray-300">过期时间：</span>
+    <div className="space-y-1.5">
+      <div className="flex items-center text-xs font-medium text-[color:var(--fg-muted)]">
+        <ClockIcon className="h-3.5 w-3.5 mr-1.5 text-indigo-400" />
+        <span>过期时间</span>
       </div>
 
-      <div className="flex-1">
-        <select
+      <div className="flex items-center gap-2 min-w-0">
+        <SelectMenu
           value={selectedOption}
+          options={EXPIRY_OPTIONS}
+          ariaLabel="过期时间"
           onChange={handleOptionChange}
-          className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-600 text-sm shadow-sm"
-        >
-          <option value="never">永不过期</option>
-          <option value="1m">1分钟</option>
-          <option value="1h">1小时</option>
-          <option value="24h">1天</option>
-          <option value="7d">7天</option>
-          <option value="30d">30天</option>
-          <option value="custom">自定义</option>
-        </select>
-      </div>
+          className="flex-1 min-w-0"
+        />
 
-      {selectedOption === 'custom' && (
-        <>
-          <div className="w-24">
+        {selectedOption === 'custom' && (
+          <>
             <input
               type="number"
               min="1"
-              value={customValue || ''}
+              step="1"
+              value={customValue}
               onChange={handleCustomValueChange}
               onBlur={handleCustomValueBlur}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-600 text-center font-medium shadow-sm"
+              className="if-input w-16 h-10 px-2 text-center text-sm shrink-0"
               aria-label="自定义时间值"
             />
-          </div>
-          <div className="w-24">
-            <select
+            <SelectMenu
               value={timeUnit}
+              options={UNIT_OPTIONS}
+              ariaLabel="自定义时间单位"
               onChange={handleTimeUnitChange}
-              className="w-full px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-slate-800 text-gray-700 dark:text-gray-300 focus:outline-none focus:ring-2 focus:ring-indigo-500 dark:focus:ring-indigo-600 text-sm shadow-sm"
-            >
-              <option value="minutes">分钟</option>
-              <option value="hours">小时</option>
-            </select>
-          </div>
-        </>
-      )}
+              className="w-[4.75rem] shrink-0"
+              compact
+            />
+          </>
+        )}
+      </div>
     </div>
-  )
+  );
 }

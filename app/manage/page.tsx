@@ -1,348 +1,287 @@
-"use client";
+'use client';
 
-import { useState, useEffect, useRef, useCallback } from "react";
-
-import { motion } from "framer-motion";
-import Masonry from "react-masonry-css";
-import { getApiKey, validateApiKey, setApiKey } from "../utils/auth";
-import { api } from "../utils/request";
-import ApiKeyModal from "../components/ApiKeyModal";
-import ImageFilters from "../components/ImageFilters";
-import ImageCard from "../components/ImageCard";
-import ImageModal from "../components/ImageModal";
-import { useTheme } from "../hooks/useTheme";
-import {
+import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import Masonry from 'react-masonry-css';
+import { api } from '../utils/request';
+import { useAppContext } from '../components/AppShell';
+import ImageFilters from '../components/ImageFilters';
+import ImageCard from '../components/ImageCard';
+import ImageModal from '../components/ImageModal';
+import { showToast } from '../components/ToastContainer';
+import { ImageIcon, Spinner } from '../components/ui/icons';
+import type {
   ImageFile,
   ImageListResponse,
-  StatusMessage,
   ImageFilterState,
-} from "../types";
-import Header from "../components/Header";
-import ToastContainer from "../components/ToastContainer";
-import { ImageIcon, Spinner } from "../components/ui/icons";
+} from '../types';
+
+const DEFAULT_FILTERS: ImageFilterState = {
+  format: 'webp',
+  orientation: 'all',
+  tag: '',
+};
 
 export default function Manage() {
-  useTheme(); 
-  const [showApiKeyModal, setShowApiKeyModal] = useState(false);
+  const { isKeyVerified, isCheckingKey, setStatus } = useAppContext();
+
   const [images, setImages] = useState<ImageFile[]>([]);
   const [selectedImage, setSelectedImage] = useState<ImageFile | null>(null);
   const [isLoading, setIsLoading] = useState(true);
-  const [status, setStatus] = useState<StatusMessage | null>(null);
   const [page, setPage] = useState(1);
   const [hasMore, setHasMore] = useState(true);
   const [totalImages, setTotalImages] = useState(0);
-  const [filters, setFilters] = useState<ImageFilterState>({
-    format: "webp",
-    orientation: "all",
-    tag: "",
-  });
+  const [filters, setFilters] = useState<ImageFilterState>(DEFAULT_FILTERS);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [isKeyVerified, setIsKeyVerified] = useState(false);
   const [isFetchingMore, setIsFetchingMore] = useState(false);
-  const observer = useRef<IntersectionObserver | null>(null);
+
+  const observerRef = useRef<IntersectionObserver | null>(null);
   const requestIdRef = useRef(0);
   const filtersRef = useRef(filters);
-
-  // 保持 filtersRef 与 filters 同步
-  useEffect(() => {
-    filtersRef.current = filters;
-  }, [filters]);
   const pageRef = useRef(page);
   const hasMoreRef = useRef(hasMore);
   const isFetchingMoreRef = useRef(isFetchingMore);
 
-  // 更新 ref 值
+  useEffect(() => {
+    filtersRef.current = filters;
+  }, [filters]);
   useEffect(() => {
     pageRef.current = page;
   }, [page]);
-
   useEffect(() => {
     hasMoreRef.current = hasMore;
   }, [hasMore]);
-
   useEffect(() => {
     isFetchingMoreRef.current = isFetchingMore;
   }, [isFetchingMore]);
 
-  const lastImageElementRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      if (isLoading || isFetchingMoreRef.current) return;
-      if (observer.current) observer.current.disconnect();
-      observer.current = new IntersectionObserver((entries) => {
-        if (entries[0].isIntersecting && hasMoreRef.current) {
-          loadMoreImages();
-        }
-      });
-      if (node) observer.current.observe(node);
-    },
-    [isLoading]
-  );
-
-  useEffect(() => {
-    checkApiKey();
-  }, []);
-
-  // 清理 IntersectionObserver
   useEffect(() => {
     return () => {
-      if (observer.current) {
-        observer.current.disconnect();
-      }
+      observerRef.current?.disconnect();
     };
   }, []);
 
-  const checkApiKey = async () => {
-    const apiKey = getApiKey();
-    if (!apiKey) {
-      setShowApiKeyModal(true);
-      setIsKeyVerified(false);
-      return;
-    }
+  const fetchImages = useCallback(
+    async (targetFilters: ImageFilterState) => {
+      const currentRequestId = ++requestIdRef.current;
+      try {
+        setIsLoading(true);
+        setIsFetchingMore(false);
+        setImages([]);
+        setPage(1);
+        setHasMore(true);
 
-    try {
-      const isValid = await validateApiKey(apiKey);
-      if (!isValid) {
-        setShowApiKeyModal(true);
-        setIsKeyVerified(false);
-        setStatus({
-          type: "error",
-          message: "API Key无效,请重新验证",
+        const data = await api.get<ImageListResponse>('/api/images', {
+          page: '1',
+          limit: '24',
+          format: targetFilters.format,
+          orientation: targetFilters.orientation,
+          tag: targetFilters.tag,
         });
-        return;
+
+        if (currentRequestId !== requestIdRef.current) return;
+
+        const list = Array.isArray(data?.images) ? data.images : [];
+        setImages(list);
+        setPage(data.page || 1);
+        setHasMore((data.page || 1) < (data.totalPages || 0));
+        setTotalImages(typeof data.total === 'number' ? data.total : list.length);
+        setStatus(null);
+      } catch (error) {
+        if (currentRequestId !== requestIdRef.current) return;
+        console.error('加载图片列表失败:', error);
+        setStatus({
+          type: 'error',
+          message:
+            error instanceof Error
+              ? `加载图片列表失败：${error.message}`
+              : '加载图片列表失败',
+        });
+      } finally {
+        if (currentRequestId === requestIdRef.current) {
+          setIsLoading(false);
+        }
       }
+    },
+    [setStatus]
+  );
 
-      setIsKeyVerified(true);
-    } catch (error) {
-      console.error("API Key验证失败:", error);
-      setShowApiKeyModal(true);
-      setIsKeyVerified(false);
-      setStatus({
-        type: "error",
-        message: "API Key验证失败,请重试",
-      });
-    }
-  };
-
-  const fetchImages = async () => {
-    const currentRequestId = ++requestIdRef.current;
-    try {
-      setIsLoading(true);
-      setImages([]);
-      setPage(1);
-      const data = await api.get<ImageListResponse>("/api/images", {
-        page: "1",
-        limit: "24",
-        format: filters.format,
-        orientation: filters.orientation,
-        tag: filters.tag,
-      });
-
-      // 如果已有更新的请求，忽略本次结果
-      if (currentRequestId !== requestIdRef.current) return;
-
-      setImages(data.images);
-      setHasMore(data.page < data.totalPages);
-      
-      if (data.total) {
-        setTotalImages(data.total);
-      }
-      setStatus(null);
-    } catch (error) {
-      console.error("加载图片列表失败:", error);
-      setStatus({
-        type: "error",
-        message: "加载图片列表失败",
-      });
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const loadMoreImages = async () => {
+  const loadMoreImages = useCallback(async () => {
     if (!hasMoreRef.current || isFetchingMoreRef.current) return;
+    const currentRequestId = requestIdRef.current;
 
     try {
+      isFetchingMoreRef.current = true;
       setIsFetchingMore(true);
       const nextPage = pageRef.current + 1;
-      
       const currentFilters = filtersRef.current;
-      const data = await api.get<ImageListResponse>("/api/images", {
+
+      const data = await api.get<ImageListResponse>('/api/images', {
         page: nextPage.toString(),
-        limit: "24",
+        limit: '24',
         format: currentFilters.format,
         orientation: currentFilters.orientation,
         tag: currentFilters.tag,
       });
 
-      setImages(prevImages => [...prevImages, ...data.images]);
-      setPage(nextPage);
-      setHasMore(data.page < data.totalPages);
-      
-    } catch (error) {
-      console.error("加载更多图片失败:", error);
-      setStatus({
-        type: "error",
-        message: "加载更多图片失败",
-      });
-    } finally {
-      setIsFetchingMore(false);
-    }
-  };
+      if (currentRequestId !== requestIdRef.current) return;
 
-  const handleDelete = useCallback(async (id: string) => {
-    try {
-      const response = await api.post<{ success: boolean; message: string }>(
-        "/api/delete-image",
-        { id }
-      );
-
-      if (response.success) {
-        setImages(prev => prev.filter(img => img.id !== id));
-        setTotalImages(prev => prev - 1);
-        setStatus({
-          type: "success",
-          message: response.message,
-        });
-      } else {
-        setStatus({
-          type: "error",
-          message: response.message,
-        });
+      const list = Array.isArray(data?.images) ? data.images : [];
+      setImages((prev) => [...prev, ...list]);
+      setPage(data.page || nextPage);
+      setHasMore((data.page || nextPage) < (data.totalPages || 0));
+      if (typeof data.total === 'number') {
+        setTotalImages(data.total);
       }
     } catch (error) {
-      console.error("删除失败:", error);
-      setStatus({
-        type: "error",
-        message: "删除失败",
-      });
+      if (currentRequestId !== requestIdRef.current) return;
+      console.error('加载更多图片失败:', error);
+      showToast('加载更多失败', 'error');
+    } finally {
+      if (currentRequestId === requestIdRef.current) {
+        isFetchingMoreRef.current = false;
+        setIsFetchingMore(false);
+      }
     }
   }, []);
 
-  useEffect(() => {
-    if (isKeyVerified) {
-      fetchImages();
-    }
-  }, [filters, isKeyVerified]);
+  const lastImageElementRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      if (observerRef.current) observerRef.current.disconnect();
+      if (isLoading || isFetchingMore || !node) return;
+      observerRef.current = new IntersectionObserver((entries) => {
+        if (entries[0]?.isIntersecting && hasMoreRef.current) {
+          loadMoreImages();
+        }
+      });
+      observerRef.current.observe(node);
+    },
+    [isLoading, isFetchingMore, loadMoreImages]
+  );
 
-  const handleFilterChange = (
-    format: string,
-    orientation: string,
-    tag: string
-  ) => {
-    setFilters({ format, orientation, tag });
-  };
+  const handleDelete = useCallback(async (id: string) => {
+    const response = await api.post<{ success: boolean; message: string }>(
+      '/api/delete-image',
+      { id }
+    );
+
+    if (!response?.success) {
+      const msg = response?.message || '删除失败，请重试';
+      showToast(msg, 'error');
+      throw new Error(msg);
+    }
+
+    setImages((prev) => prev.filter((img) => img.id !== id));
+    setTotalImages((prev) => Math.max(0, prev - 1));
+    showToast(response.message || '图片已删除', 'success');
+  }, []);
+
+  useEffect(() => {
+    if (isCheckingKey) return;
+    if (isKeyVerified) {
+      fetchImages(filters);
+    } else {
+      setIsLoading(false);
+    }
+  }, [filters, isKeyVerified, isCheckingKey, fetchImages]);
+
+  const handleFilterChange = useCallback(
+    (format: string, orientation: string, tag: string) => {
+      setFilters({ format, orientation, tag });
+    },
+    []
+  );
+
+  const handleOpenModal = useCallback((image: ImageFile) => {
+    setSelectedImage(image);
+    setIsModalOpen(true);
+  }, []);
+
+  const selectedIndex = useMemo(() => {
+    if (!selectedImage) return -1;
+    return images.findIndex((img) => img.id === selectedImage.id);
+  }, [images, selectedImage]);
+
+  const hasPrev = selectedIndex > 0;
+  const hasNext = selectedIndex >= 0 && selectedIndex < images.length - 1;
+
+  const handlePrev = useCallback(() => {
+    if (selectedIndex > 0) {
+      setSelectedImage(images[selectedIndex - 1]);
+    }
+  }, [selectedIndex, images]);
+
+  const handleNext = useCallback(() => {
+    if (selectedIndex >= 0 && selectedIndex < images.length - 1) {
+      setSelectedImage(images[selectedIndex + 1]);
+    }
+  }, [selectedIndex, images]);
+
+  const sentinelIndex = Math.max(0, images.length - 5);
 
   return (
-    <div className="max-w-7xl mx-auto px-6 py-8">
-      <Header
-        onApiKeyClick={() => setShowApiKeyModal(true)}
-        title="ImageFlow"
-        isKeyVerified={isKeyVerified}
+    <>
+      <ImageFilters
+        value={filters}
+        onFilterChange={handleFilterChange}
+        totalCount={totalImages}
+        showCount={isKeyVerified && !isLoading}
       />
 
-      <ToastContainer />
-
-      {status && (
-        <motion.div
-          initial={{ opacity: 0, y: -20 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -20 }}
-          className={`mb-8 p-4 rounded-xl ${
-            status.type === "success"
-              ? "bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300 border border-green-200 dark:border-green-800"
-              : "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800"
-          }`}
-        >
-          {status.message}
-        </motion.div>
-      )}
-
-      <ImageFilters onFilterChange={handleFilterChange} />
-
-      {isLoading ? (
-        <div className="flex justify-center items-center h-64">
-          <Spinner className="h-12 w-12 text-indigo-500" />
-        </div>
-      ) : (
-        <>
-          {images.length > 0 ? (
-            <>
-              <div className="space-y-8">
+      <div className="min-h-[60vh]">
+        {isLoading || isCheckingKey ? (
+          <div className="flex flex-col justify-center items-center h-72 gap-3 text-[color:var(--fg-muted)]">
+            <Spinner className="h-8 w-8 text-indigo-400" />
+            <span className="text-xs">加载中...</span>
+          </div>
+        ) : images.length > 0 ? (
+          <>
+            <Masonry
+              breakpointCols={{
+                default: 4,
+                1280: 4,
+                1024: 3,
+                720: 2,
+                500: 1,
+              }}
+              className="album-grid"
+              columnClassName="album-grid_column"
+            >
+              {images.map((image, index) => (
                 <div
-                  className={
-                    filters.orientation === "all"
-                      ? ""
-                      : "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6"
-                  }
+                  key={image.id}
+                  ref={index === sentinelIndex ? lastImageElementRef : null}
                 >
-                  {filters.orientation === "all" ? (
-                    <Masonry
-                      breakpointCols={{
-                        default: 4,
-                        1280: 4,
-                        1024: 3,
-                        768: 2,
-                        640: 1,
-                      }}
-                      className="my-masonry-grid"
-                      columnClassName="my-masonry-grid_column"
-                    >
-                      {images.map((image, index) => (
-                        <div
-                          key={image.id}
-                          ref={index === images.length - 5 ? lastImageElementRef : null}
-                        >
-                          <ImageCard
-                            image={image}
-                            onClick={() => {
-                              setSelectedImage(image);
-                              setIsModalOpen(true);
-                            }}
-                            onDelete={handleDelete}
-                          />
-                        </div>
-                      ))}
-                    </Masonry>
-                  ) : (
-                    images.map((image, index) => (
-                      <div
-                        key={image.id}
-                        ref={index === images.length - 5 ? lastImageElementRef : null}
-                      >
-                        <ImageCard
-                          image={image}
-                          onClick={() => {
-                            setSelectedImage(image);
-                            setIsModalOpen(true);
-                          }}
-                          onDelete={handleDelete}
-                        />
-                      </div>
-                    ))
-                  )}
+                  <ImageCard
+                    image={image}
+                    onSelect={handleOpenModal}
+                    onDelete={handleDelete}
+                  />
                 </div>
+              ))}
+            </Masonry>
+
+            {isFetchingMore && (
+              <div className="flex justify-center items-center py-8 gap-2 text-[color:var(--fg-muted)]">
+                <Spinner className="h-5 w-5 text-indigo-400" />
+                <span className="text-xs">加载更多...</span>
               </div>
-              {isFetchingMore && (
-                <div className="flex justify-center items-center py-8">
-                  <Spinner className="h-8 w-8 text-indigo-500" />
-                  <span className="ml-2 text-indigo-500">加载更多图片...</span>
-                </div>
-              )}
-              {!isLoading && !isFetchingMore && images.length > 0 && !hasMore && (
-                <div className="text-center py-8 text-gray-500 dark:text-gray-400">
-                  已加载全部图片 ({totalImages}张)
-                </div>
-              )}
-            </>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-64 bg-white dark:bg-slate-800 rounded-xl shadow-md p-8 text-gray-500 dark:text-gray-400 border border-gray-100 dark:border-gray-700">
-              <ImageIcon className="w-16 h-16 mb-4 text-gray-300 dark:text-gray-600" />
-              <p className="text-lg font-medium">暂无图片</p>
-              <p className="mt-2 text-sm">请上传图片或调整筛选条件</p>
-            </div>
-          )}
-        </>
-      )}
+            )}
+
+            {!isFetchingMore && !hasMore && (
+              <div className="text-center pt-8 pb-2 text-xs text-[color:var(--fg-subtle)] tabular-nums">
+                已加载全部 {totalImages} 张
+              </div>
+            )}
+          </>
+        ) : (
+          <div className="if-surface rounded-2xl flex flex-col items-center justify-center h-64 p-8 text-[color:var(--fg-muted)]">
+            <ImageIcon className="w-10 h-10 mb-3 opacity-35" />
+            <p className="text-sm">
+              {isKeyVerified ? '没有符合条件的图片' : '验证 API Key 后查看图册'}
+            </p>
+          </div>
+        )}
+      </div>
 
       <ImageModal
         image={selectedImage}
@@ -352,18 +291,11 @@ export default function Manage() {
           setIsModalOpen(false);
         }}
         onDelete={handleDelete}
+        onPrev={handlePrev}
+        onNext={handleNext}
+        hasPrev={hasPrev}
+        hasNext={hasNext}
       />
-
-      <ApiKeyModal
-        isOpen={showApiKeyModal}
-        onClose={() => setShowApiKeyModal(false)}
-        onSuccess={(apiKey) => {
-          setApiKey(apiKey);
-          setIsKeyVerified(true);
-          setShowApiKeyModal(false);
-          fetchImages();
-        }}
-      />
-    </div>
+    </>
   );
 }

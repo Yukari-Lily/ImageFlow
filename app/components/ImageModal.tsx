@@ -1,27 +1,38 @@
-"use client";
+'use client';
 
-import { useState, useEffect } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { ImageFile } from "../types";
-import { ImageData } from "../types/image";
-import { ImageInfo } from "./ImageInfo";
-import { ImageUrls } from "./ImageUrls";
-import { DeleteConfirm } from "./DeleteConfirm";
-import { getFullUrl } from "../utils/baseUrl";
-import ImageLightbox from "./ImageLightbox";
-import { Cross1Icon, TrashIcon, InfoCircledIcon, Link1Icon, CameraIcon } from "./ui/icons";
-
-// 统一的图片类型，可以接受管理界面和上传界面的两种不同图片对象
-type ImageType = ImageFile | (ImageData & { status: 'success' });
+import { useState, useEffect } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import type { ImageModalItem } from '../types';
+import { ImageInfo } from './ImageInfo';
+import { ImageUrls } from './ImageUrls';
+import { DeleteConfirm } from './DeleteConfirm';
+import { getFullUrl } from '../utils/baseUrl';
+import ImageLightbox from './ImageLightbox';
+import { lockBodyScroll } from '../utils/scrollLock';
+import { Cross1Icon, TrashIcon } from './ui/icons';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 interface ImageModalProps {
-  image: ImageType | null;
+  image: ImageModalItem | null;
   isOpen: boolean;
   onClose: () => void;
   onDelete?: (id: string) => Promise<void>;
+  onPrev?: () => void;
+  onNext?: () => void;
+  hasPrev?: boolean;
+  hasNext?: boolean;
 }
 
-export default function ImageModal({ image, isOpen, onClose, onDelete }: ImageModalProps) {
+export default function ImageModal({
+  image,
+  isOpen,
+  onClose,
+  onDelete,
+  onPrev,
+  onNext,
+  hasPrev = false,
+  hasNext = false,
+}: ImageModalProps) {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [showLightbox, setShowLightbox] = useState(false);
@@ -31,17 +42,34 @@ export default function ImageModal({ image, isOpen, onClose, onDelete }: ImageMo
       setShowDeleteConfirm(false);
       setIsDeleting(false);
       setShowLightbox(false);
+      return;
     }
+    return lockBodyScroll();
+  }, [isOpen]);
 
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (showLightbox) return;
+      if (e.key === 'Escape' && !isDeleting) {
+        if (showDeleteConfirm) {
+          setShowDeleteConfirm(false);
+        } else {
+          onClose();
+        }
+      } else if (e.key === 'ArrowLeft' && hasPrev && onPrev && !showDeleteConfirm) {
+        onPrev();
+      } else if (e.key === 'ArrowRight' && hasNext && onNext && !showDeleteConfirm) {
+        onNext();
       }
     };
 
-    document.addEventListener('keydown', handleEscape);
-    return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, onClose]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen, onClose, isDeleting, showDeleteConfirm, showLightbox, hasPrev, hasNext, onPrev, onNext]);
 
   const handleDelete = async () => {
     if (!image || !onDelete || !image.id) return;
@@ -52,7 +80,8 @@ export default function ImageModal({ image, isOpen, onClose, onDelete }: ImageMo
       setShowDeleteConfirm(false);
       onClose();
     } catch (err) {
-      console.error("删除失败:", err);
+      console.error('删除失败:', err);
+      setShowDeleteConfirm(false);
     } finally {
       setIsDeleting(false);
     }
@@ -60,123 +89,137 @@ export default function ImageModal({ image, isOpen, onClose, onDelete }: ImageMo
 
   if (!image) return null;
 
-  // 判断是否有可删除的功能
-  const canDelete = onDelete && image.id;
-
-  // 获取图片 URL
+  const canDelete = Boolean(onDelete && image.id);
   const isImageFile = 'url' in image;
   const imageUrl = getFullUrl(
     isImageFile
-      ? (image as ImageFile).urls?.original || (image as ImageFile).url
-      : (image as ImageData).urls?.original || ''
+      ? image.urls?.original || image.url
+      : image.urls?.original || ''
   );
 
   return (
     <>
       <AnimatePresence>
         {isOpen && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-            onClick={onClose}
+          <motion.div
+            key="image-modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/65 backdrop-blur-sm overscroll-contain"
+            onClick={() => !isDeleting && onClose()}
           >
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="relative bg-white dark:bg-gray-900 rounded-2xl overflow-hidden w-full max-w-4xl max-h-[90vh] shadow-xl border border-gray-200 dark:border-gray-700"
+              key="image-modal-panel"
+              initial={{ opacity: 0, scale: 0.96, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+              className="if-panel relative rounded-2xl overflow-hidden w-full max-w-6xl max-h-[90vh] shadow-2xl grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_340px]"
               onClick={(e) => e.stopPropagation()}
             >
-              {/* 标题栏 */}
-              <div className="flex justify-between items-center px-6 py-4 border-b border-gray-200 dark:border-gray-700">
-                <div className="flex items-center gap-3 flex-1 min-w-0">
-                  <CameraIcon className="h-5 w-5 text-blue-500" />
-                  <div className="flex-1 min-w-0">
-                    <h3 className="text-lg font-semibold text-gray-900 dark:text-white truncate">{image.filename}</h3>
-                  </div>
-                </div>
-                <button
-                  className="p-2 text-gray-400 hover:text-gray-600 dark:hover:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800 rounded-lg transition-colors"
-                  onClick={onClose}
-                >
-                  <Cross1Icon className="h-5 w-5" />
-                </button>
-              </div>
-
-              {/* 内容区域 */}
-              <div className="overflow-y-auto max-h-[calc(90vh-8rem)]">
-                {/* 图片预览区域 */}
-                <div
-                  className="cursor-zoom-in bg-gray-100 dark:bg-gray-800"
+              {/* 左侧展画区 */}
+              <div className="relative bg-[#0d0f1a] flex items-center justify-center min-h-[36vh] lg:min-h-[72vh] max-h-[52vh] lg:max-h-[90vh] overflow-hidden group">
+                <img
+                  key={imageUrl}
+                  src={imageUrl}
+                  alt={image.filename}
                   onClick={() => setShowLightbox(true)}
-                >
-                  <div className="aspect-video flex items-center justify-center overflow-hidden">
-                    <img
-                      src={imageUrl}
-                      alt={image.filename}
-                      className="max-w-full max-h-full object-contain"
-                      loading="lazy"
-                    />
-                  </div>
-                </div>
+                  className="max-w-full max-h-[52vh] lg:max-h-[86vh] object-contain cursor-zoom-in select-none"
+                  draggable={false}
+                />
 
-                {/* 详细信息区域 */}
-                <div className="p-6 space-y-6">
-                  {/* 可用链接 */}
-                  <div>
-                    <div className="flex items-center gap-2 mb-4">
-                      <Link1Icon className="h-5 w-5 text-green-600 dark:text-green-400" />
-                      <h4 className="text-base font-semibold text-gray-900 dark:text-white">可用链接</h4>
-                    </div>
-                    <ImageUrls image={image} />
-                  </div>
-
-                  {/* 图片信息 */}
-                  <div>
-                    <div className="flex items-center gap-2 mb-4">
-                      <InfoCircledIcon className="h-5 w-5 text-blue-600 dark:text-blue-400" />
-                      <h4 className="text-base font-semibold text-gray-900 dark:text-white">图片信息</h4>
-                    </div>
-                    <ImageInfo image={image} />
-                  </div>
-                </div>
-              </div>
-
-              {/* 底部操作区域 */}
-              <div className="flex justify-between items-center px-6 py-4 border-t border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-800">
-                {canDelete && (
+                {hasPrev && onPrev && (
                   <button
-                    onClick={() => setShowDeleteConfirm(true)}
-                    className="px-4 py-2 text-sm font-medium text-red-600 dark:text-red-400 border border-red-200 dark:border-red-600 rounded-lg hover:bg-red-50 dark:hover:bg-red-900/20 transition-colors"
+                    type="button"
+                    onClick={onPrev}
+                    aria-label="上一张"
+                    className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-xl bg-black/45 hover:bg-black/75 text-white backdrop-blur-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
                   >
-                    <TrashIcon className="h-4 w-4 mr-2 inline" />
-                    删除图片
+                    <ChevronLeft className="h-5 w-5" />
                   </button>
                 )}
 
-                {!canDelete && <div />}
+                {hasNext && onNext && (
+                  <button
+                    type="button"
+                    onClick={onNext}
+                    aria-label="下一张"
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-xl bg-black/45 hover:bg-black/75 text-white backdrop-blur-sm opacity-75 lg:opacity-0 lg:group-hover:opacity-100 transition-opacity"
+                  >
+                    <ChevronRight className="h-5 w-5" />
+                  </button>
+                )}
 
-                <button
-                  onClick={onClose}
-                  className="px-6 py-2 text-sm font-medium text-gray-700 dark:text-gray-200 bg-white dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-600 transition-colors"
+                <span className="pointer-events-none absolute bottom-3 right-3 text-[11px] px-2.5 py-1 rounded-lg bg-black/50 text-white/85 backdrop-blur-sm opacity-0 group-hover:opacity-100 transition-opacity">
+                  点击放大
+                </span>
+              </div>
+
+              {/* 右侧信息与链接栏 */}
+              <div className="flex flex-col max-h-[42vh] lg:max-h-[90vh] border-t lg:border-t-0 lg:border-l border-[color:var(--line)]">
+                <div className="flex items-start justify-between gap-3 px-5 py-4 border-b border-[color:var(--line)]">
+                  <h3
+                    className="text-sm font-semibold text-[color:var(--fg)] break-all leading-snug line-clamp-2"
+                    title={image.filename}
+                  >
+                    {image.filename}
+                  </h3>
+                  <button
+                    type="button"
+                    aria-label="关闭弹窗"
+                    onClick={onClose}
+                    className="if-icon-btn h-8 w-8 shrink-0 -mr-1 -mt-0.5"
+                  >
+                    <Cross1Icon className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <div
+                  data-scroll-allow="true"
+                  className="flex-1 overflow-y-auto px-5 py-4 space-y-5 thin-scrollbar overscroll-contain"
                 >
-                  关闭
-                </button>
+                  <ImageInfo image={image} />
+
+                  <div className="pt-4 border-t border-[color:var(--line)]">
+                    <p className="text-xs font-medium text-[color:var(--fg-muted)] mb-2.5">
+                      复制链接
+                    </p>
+                    <ImageUrls image={image} />
+                  </div>
+                </div>
+
+                {canDelete && (
+                  <div className="px-5 py-3 border-t border-[color:var(--line)] flex items-center justify-between">
+                    <button
+                      type="button"
+                      onClick={() => setShowDeleteConfirm(true)}
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-rose-500 hover:text-rose-400 transition-colors py-1"
+                    >
+                      <TrashIcon className="h-3.5 w-3.5" />
+                      删除图片
+                    </button>
+                    {(hasPrev || hasNext) && (
+                      <span className="text-[11px] text-[color:var(--fg-subtle)] hidden lg:inline">
+                        ← → 翻页
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </motion.div>
-          </div>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* 删除确认弹窗 */}
-      {showDeleteConfirm && (
-        <DeleteConfirm
-          isDeleting={isDeleting}
-          onCancel={() => setShowDeleteConfirm(false)}
-          onConfirm={handleDelete}
-        />
-      )}
+      <DeleteConfirm
+        isOpen={showDeleteConfirm}
+        isDeleting={isDeleting}
+        onCancel={() => setShowDeleteConfirm(false)}
+        onConfirm={handleDelete}
+      />
 
-      {/* 图片灯箱 */}
       <ImageLightbox
         src={imageUrl}
         alt={image.filename}

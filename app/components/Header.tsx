@@ -1,95 +1,106 @@
-'use client'
+'use client';
 
-import Link from 'next/link'
-import Image from 'next/image'
-import { useTheme } from '../hooks/useTheme'
-import { usePathname } from 'next/navigation'
-import { motion } from 'framer-motion'
-import { HamburgerMenuIcon, LockClosedIcon, SunIcon, MoonIcon } from './ui/icons'
+import Link from 'next/link';
+import Image from 'next/image';
+import { useTheme } from '../hooks/useTheme';
+import { usePathname } from 'next/navigation';
+import {
+  HamburgerMenuIcon,
+  UploadIcon,
+  LockClosedIcon,
+  SunIcon,
+  MoonIcon,
+} from './ui/icons';
 
 interface HeaderProps {
-  onApiKeyClick: () => void
-  title?: string
-  isKeyVerified?: boolean
+  onApiKeyClick: () => void;
+  title?: string;
+  isKeyVerified?: boolean;
 }
 
-export default function Header({ onApiKeyClick, title, isKeyVerified = false }: HeaderProps) {
-  const { isDarkMode, toggleTheme } = useTheme()
-  const pathname = usePathname()
-
-  const getTitle = () => {
-    if (title) return title
-    if (pathname === '/manage') return '图片管理'
-    return 'ImageFlow'
-  }
+export default function Header({
+  onApiKeyClick,
+  title,
+  isKeyVerified = false,
+}: HeaderProps) {
+  const { isDarkMode, toggleTheme, mounted } = useTheme();
+  const pathname = usePathname();
+  const isManage = pathname === '/manage' || pathname?.startsWith('/manage/');
 
   return (
-    <div className="flex items-center justify-between mb-10">
-      <div className="flex items-center">
-        <Link href="/" className="mr-4">
-          <div className="w-14 h-14 rounded-2xl shadow-lg transform rotate-12 hover:rotate-0 transition-transform duration-300 overflow-hidden">
-            <Image
-              src="/static/icon.png"
-              alt="Logo"
-              width={56}
-              height={56}
-              className="w-full h-full object-cover"
-              priority
-            />
-          </div>
-        </Link>
-        <h1 className="text-4xl font-bold bg-clip-text text-transparent bg-gradient-primary pb-1">
-          {getTitle()}
-        </h1>
-      </div>
+    <header className="flex items-center justify-between gap-4 mb-7 sm:mb-8">
+      {/* 左：沿用原版自由小车图标 + 蓝紫渐变字标 */}
+      <Link
+        href="/"
+        className="flex items-center gap-3 sm:gap-3.5 min-w-0 group shrink-0"
+        title="返回首页"
+      >
+        <span className="w-10 h-10 sm:w-[44px] sm:h-[44px] shrink-0 flex items-center justify-center">
+          <Image
+            src="/static/icon.png"
+            alt="ImageFlow"
+            width={44}
+            height={44}
+            className="w-full h-full object-contain -rotate-6 group-hover:rotate-0 transition-transform duration-300"
+            priority
+          />
+        </span>
+        <span className="if-wordmark font-semibold text-[22px] sm:text-[26px] tracking-[0.01em] whitespace-nowrap">
+          {title || 'ImageFlow'}
+        </span>
+      </Link>
 
-      <div className="flex items-center space-x-2">
-        {pathname !== '/manage' && (
-          <Link href="/manage" className="btn-icon">
-            <HamburgerMenuIcon className="h-6 w-6" />
+      {/* 右：原版圆角方钮组 */}
+      <nav className="flex items-center gap-2 shrink-0">
+        {isManage ? (
+          <Link
+            href="/"
+            className="if-nav-btn"
+            aria-label="前往上传"
+            title="前往上传"
+          >
+            <UploadIcon className="h-[17px] w-[17px]" />
+            <span className="hidden sm:inline">上传</span>
+          </Link>
+        ) : (
+          <Link
+            href="/manage"
+            className="if-nav-btn"
+            aria-label="前往图册"
+            title="前往图册"
+          >
+            <HamburgerMenuIcon className="h-[17px] w-[17px]" />
+            <span className="hidden sm:inline">图册</span>
           </Link>
         )}
 
-        <button onClick={onApiKeyClick} className="btn-icon relative">
-          <LockClosedIcon className="h-6 w-6" />
-
+        <button
+          type="button"
+          onClick={onApiKeyClick}
+          className="if-icon-btn"
+          aria-label={isKeyVerified ? '管理 API 密钥（已验证）' : '设置 API 密钥'}
+          title={isKeyVerified ? 'API 密钥已验证' : '验证 API 密钥'}
+        >
+          <LockClosedIcon className="h-[18px] w-[18px]" />
           {isKeyVerified && (
-            <motion.div
-              className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 rounded-full flex items-center justify-center shadow-lg"
-              initial={{ scale: 0, opacity: 0 }}
-              animate={{
-                scale: 1,
-                opacity: 1,
-                boxShadow: ["0 0 0 0 rgba(34, 197, 94, 0.4)", "0 0 0 8px rgba(34, 197, 94, 0)", "0 0 0 0 rgba(34, 197, 94, 0)"],
-              }}
-              transition={{
-                scale: { duration: 0.3, ease: "easeOut" },
-                opacity: { duration: 0.3, ease: "easeOut" },
-                boxShadow: {
-                  duration: 2,
-                  repeat: Infinity,
-                  ease: "easeOut"
-                }
-              }}
-            >
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ delay: 0.2, duration: 0.2 }}
-                className="w-2 h-2 bg-white rounded-full"
-              />
-            </motion.div>
+            <span className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-emerald-400 ring-2 ring-[color:var(--bg)]" />
           )}
         </button>
 
-        <button onClick={toggleTheme} className="btn-icon">
-          {isDarkMode ? (
-            <SunIcon className="h-6 w-6 text-amber-500" />
+        <button
+          type="button"
+          onClick={toggleTheme}
+          className="if-icon-btn"
+          aria-label={mounted && isDarkMode ? '切换到亮色' : '切换到暗色'}
+          title={mounted && isDarkMode ? '亮色' : '暗色'}
+        >
+          {mounted && isDarkMode ? (
+            <SunIcon className="h-[18px] w-[18px] text-amber-400" />
           ) : (
-            <MoonIcon className="h-6 w-6 text-gray-700 dark:text-gray-300" />
+            <MoonIcon className="h-[18px] w-[18px]" />
           )}
         </button>
-      </div>
-    </div>
-  )
-} 
+      </nav>
+    </header>
+  );
+}

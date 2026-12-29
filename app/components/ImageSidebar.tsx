@@ -1,13 +1,20 @@
-"use client";
+'use client';
 
-import { useState } from "react";
-import Image from "next/image";
-import { motion, AnimatePresence } from "framer-motion";
-import ImageModal from "../components/ImageModal";
-import { getFullUrl } from "../utils/baseUrl";
-import { UploadResult } from "../types";
-import { ImageData } from "../types/image";
-import { ImageIcon, Cross1Icon, ExclamationTriangleIcon } from "./ui/icons";
+import { useState, useEffect } from 'react';
+import Image from 'next/image';
+import { motion, AnimatePresence } from 'framer-motion';
+import ImageModal from '../components/ImageModal';
+import { getFullUrl } from '../utils/baseUrl';
+import { copyToClipboard } from '../utils/clipboard';
+import { lockBodyScroll } from '../utils/scrollLock';
+import { showToast } from './ToastContainer';
+import type { UploadResult } from '../types';
+import {
+  ImageIcon,
+  Cross1Icon,
+  ExclamationTriangleIcon,
+  CopyIcon,
+} from './ui/icons';
 
 interface ImageSidebarProps {
   isOpen: boolean;
@@ -24,23 +31,28 @@ export default function ImageSidebar({
 }: ImageSidebarProps) {
   const [selectedImage, setSelectedImage] = useState<UploadResult | null>(null);
   const [showModal, setShowModal] = useState(false);
-  const [tab, setTab] = useState<"all" | "success" | "error">("all");
+  const [tab, setTab] = useState<'all' | 'success' | 'error'>('all');
 
-  const successResults = results.filter(
-    (result) => result.status === "success"
-  );
-  const errorResults = results.filter((result) => result.status === "error");
+  useEffect(() => {
+    if (!isOpen) return;
+    return lockBodyScroll();
+  }, [isOpen]);
+
+  const successResults = results.filter((result) => result.status === 'success');
+  const errorResults = results.filter((result) => result.status === 'error');
 
   const displayResults =
-    tab === "all" ? results : tab === "success" ? successResults : errorResults;
+    tab === 'all' ? results : tab === 'success' ? successResults : errorResults;
 
-  const handleImageClick = (image: UploadResult) => {
-    setSelectedImage(image);
-    setShowModal(true);
-  };
-
-  const handleCloseModal = () => {
-    setShowModal(false);
+  const handleQuickCopy = async (e: React.MouseEvent, result: UploadResult) => {
+    e.stopPropagation();
+    const url = getFullUrl(result.urls?.webp || result.urls?.original || '');
+    if (!url) {
+      showToast('没有可复制的链接', 'error');
+      return;
+    }
+    const ok = await copyToClipboard(url);
+    showToast(ok ? '已复制链接' : '复制失败', ok ? 'success' : 'error');
   };
 
   return (
@@ -48,195 +60,154 @@ export default function ImageSidebar({
       <AnimatePresence>
         {isOpen && (
           <>
-            {/* 背景遮罩 */}
             <motion.div
               key="sidebar-backdrop"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              className="fixed inset-0 bg-black/30 z-30"
+              transition={{ duration: 0.18 }}
+              className="fixed inset-0 bg-black/45 backdrop-blur-[2px] z-30 overscroll-contain"
               onClick={onClose}
             />
-            {/* 侧边栏 */}
-            <motion.div
+            <motion.aside
               key="sidebar-panel"
-              initial={{ x: "100%" }}
+              initial={{ x: '100%' }}
               animate={{ x: 0 }}
-              exit={{ x: "100%" }}
-              transition={{ type: "spring", damping: 30, stiffness: 300 }}
-              className="fixed top-0 right-0 w-full sm:w-96 h-full bg-white dark:bg-slate-900 shadow-xl z-40 border-l border-slate-200 dark:border-slate-700 overflow-hidden flex flex-col"
+              exit={{ x: '100%' }}
+              transition={{ type: 'spring', damping: 32, stiffness: 320 }}
+              className="if-panel fixed top-0 right-0 w-full sm:w-[24rem] h-full shadow-2xl z-40 border-l overflow-hidden flex flex-col"
             >
-              {/* 侧边栏头部 */}
-              <div className="flex items-center justify-between p-4 border-b border-slate-200 dark:border-slate-700 bg-gradient-to-r from-indigo-500 to-purple-600 text-white">
-                <h2 className="text-lg font-semibold flex items-center">
-                  <ImageIcon className="h-5 w-5 mr-2 text-white opacity-90" />
-                  上传结果 ({results.length})
+              <div className="flex items-center justify-between px-5 h-16 border-b border-[color:var(--line)]">
+                <h2 className="text-sm font-semibold text-[color:var(--fg)] flex items-center gap-2">
+                  <span>上传结果</span>
+                  <span className="text-xs px-2 py-0.5 rounded-lg bg-[color:var(--accent-soft)] text-[color:var(--accent-text)] tabular-nums">
+                    {results.length}
+                  </span>
                 </h2>
                 <button
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    onClose();
-                  }}
-                  className="p-2 rounded-full hover:bg-white/10 transition-colors"
+                  type="button"
+                  onClick={onClose}
+                  aria-label="关闭上传结果"
+                  className="if-icon-btn h-8 w-8"
                 >
-                  <Cross1Icon className="h-5 w-5" />
+                  <Cross1Icon className="h-4 w-4" />
                 </button>
               </div>
 
-              {/* 标签切换 */}
-              <div className="flex border-b border-slate-200 dark:border-slate-700">
-                <button
-                  onClick={() => setTab("all")}
-                  className={`flex-1 py-3 px-4 text-sm font-medium transition-colors relative ${
-                    tab === "all"
-                      ? "text-indigo-600 dark:text-indigo-400"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-                  }`}
-                >
-                  全部 ({results.length})
-                  {tab === "all" && (
-                    <motion.div
-                      layoutId="tab-indicator"
-                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-indigo-600 dark:bg-indigo-400"
-                    />
-                  )}
-                </button>
-                <button
-                  onClick={() => setTab("success")}
-                  className={`flex-1 py-3 px-4 text-sm font-medium transition-colors relative ${
-                    tab === "success"
-                      ? "text-green-600 dark:text-green-400"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-                  }`}
-                >
-                  成功 ({successResults.length})
-                  {tab === "success" && (
-                    <motion.div
-                      layoutId="tab-indicator"
-                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-green-600 dark:bg-green-400"
-                    />
-                  )}
-                </button>
-                <button
-                  onClick={() => setTab("error")}
-                  className={`flex-1 py-3 px-4 text-sm font-medium transition-colors relative ${
-                    tab === "error"
-                      ? "text-red-600 dark:text-red-400"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200"
-                  }`}
-                >
-                  失败 ({errorResults.length})
-                  {tab === "error" && (
-                    <motion.div
-                      layoutId="tab-indicator"
-                      className="absolute bottom-0 left-0 right-0 h-0.5 bg-red-600 dark:bg-red-400"
-                    />
-                  )}
-                </button>
+              <div className="flex gap-1 p-2 border-b border-[color:var(--line)]">
+                {(
+                  [
+                    { key: 'all', label: `全部 ${results.length}` },
+                    { key: 'success', label: `成功 ${successResults.length}` },
+                    { key: 'error', label: `失败 ${errorResults.length}` },
+                  ] as const
+                ).map((t) => (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTab(t.key)}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+                      tab === t.key
+                        ? 'bg-[color:var(--accent-soft)] text-[color:var(--accent-text)]'
+                        : 'text-[color:var(--fg-muted)] hover:bg-[color:var(--hover-bg)] hover:text-[color:var(--fg)]'
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
 
-              {/* 侧边栏内容 */}
-              <div className="flex-1 overflow-y-auto p-4">
+              <div
+                data-scroll-allow="true"
+                className="flex-1 overflow-y-auto p-4 thin-scrollbar overscroll-contain"
+              >
                 {displayResults.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center h-full text-center text-slate-500 dark:text-slate-400 p-6">
-                    <ImageIcon className="h-16 h-16 mb-4 text-slate-300 dark:text-slate-600" />
-                    <p className="text-lg font-medium mb-2">暂无图片</p>
-                    <p className="text-sm">
-                      {tab === "all"
-                        ? "上传完成的图片将会显示在这里"
-                        : tab === "success"
-                        ? "没有成功上传的图片"
-                        : "没有上传失败的图片"}
-                    </p>
+                  <div className="flex flex-col items-center justify-center h-full text-center text-[color:var(--fg-subtle)]">
+                    <ImageIcon className="h-9 w-9 mb-2 opacity-40" />
+                    <p className="text-xs">暂无记录</p>
                   </div>
                 ) : (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-2 gap-3">
-                      {displayResults.map((result, index) => (
-                        <motion.div
-                          key={result.id || `${tab}-${index}`}
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ delay: index * 0.05 }}
-                          className={`relative rounded-lg overflow-hidden border ${
-                            result.status === "success"
-                              ? "border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800"
-                              : "border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-900/20"
-                          } shadow-sm hover:shadow-md transition-all cursor-pointer group`}
-                          onClick={() =>
-                            result.status === "success" &&
-                            handleImageClick(result)
+                  <div className="grid grid-cols-2 gap-3">
+                    {displayResults.map((result, index) => (
+                      <motion.div
+                        key={result.id || `${result.filename}-${index}`}
+                        initial={{ opacity: 0, scale: 0.95 }}
+                        animate={{ opacity: 1, scale: 1 }}
+                        transition={{ delay: Math.min(index * 0.03, 0.2) }}
+                        className={
+                          result.status === 'success'
+                            ? 'if-card cursor-pointer group'
+                            : 'rounded-xl p-3 border border-rose-400/35 bg-rose-500/10'
+                        }
+                        onClick={() => {
+                          if (result.status === 'success') {
+                            setSelectedImage(result);
+                            setShowModal(true);
                           }
-                        >
-                          {result.status === "success" ? (
-                            <>
-                              <div className="aspect-square relative bg-slate-50 dark:bg-slate-900">
-                                {result.urls?.original && (
-                                  <Image
-                                    src={getFullUrl(result.urls.webp || result.urls.original)}
-                                    alt={result.filename}
-                                    fill
-                                    className="object-cover group-hover:scale-105 transition-transform duration-300"
-                                    sizes="(max-width: 768px) 50vw, 33vw"
-                                  />
-                                )}
-                                <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
-                                <div className="absolute top-1 right-1">
-                                  <span className="text-xs px-1.5 py-0.5 bg-green-500/80 text-white rounded-full">
-                                    完成
-                                  </span>
-                                </div>
-                                <div className="absolute bottom-0 left-0 right-0 p-2 text-white transform translate-y-full group-hover:translate-y-0 transition-transform duration-300">
-                                  <p
-                                    className="text-xs truncate"
-                                    title={result.filename}
-                                  >
-                                    {result.filename}
-                                  </p>
-                                  {result.expiryTime && (
-                                    <p className="text-xs mt-1">
-                                      <span className="bg-yellow-500/80 text-white px-1 py-0.5 rounded text-[10px]">
-                                        过期时间:{" "}
-                                        {new Date(
-                                          result.expiryTime
-                                        ).toLocaleString()}
-                                      </span>
-                                    </p>
-                                  )}
-                                </div>
-                              </div>
-                            </>
-                          ) : (
-                            <div className="p-3 h-full flex flex-col">
-                              <div className="flex items-start space-x-2">
-                                <ExclamationTriangleIcon className="h-5 w-5 text-red-500 flex-shrink-0 mt-0.5" />
-                                <div>
-                                  <p className="font-medium text-sm text-red-600 dark:text-red-400">
-                                    {result.filename}
-                                  </p>
-                                  <p className="text-xs text-red-500 dark:text-red-300 mt-1">
-                                    {result.message}
-                                  </p>
-                                </div>
-                              </div>
+                        }}
+                      >
+                        {result.status === 'success' ? (
+                          <div className="aspect-square relative">
+                            {result.urls?.original && (
+                              <Image
+                                src={getFullUrl(result.urls.webp || result.urls.original)}
+                                alt={result.filename}
+                                fill
+                                className="object-cover group-hover:scale-105 transition-transform duration-300"
+                                sizes="(max-width: 768px) 50vw, 200px"
+                              />
+                            )}
+                            <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-200" />
+                            <button
+                              type="button"
+                              onClick={(e) => handleQuickCopy(e, result)}
+                              aria-label="复制图片链接"
+                              title="复制链接"
+                              className="absolute top-1.5 right-1.5 p-1.5 rounded-lg bg-black/50 hover:bg-black/75 text-white opacity-0 group-hover:opacity-100 transition-opacity"
+                            >
+                              <CopyIcon className="h-3.5 w-3.5" />
+                            </button>
+                            <p
+                              className="absolute inset-x-0 bottom-0 p-2 text-[11px] font-medium text-white truncate opacity-0 group-hover:opacity-100 transition-opacity"
+                              title={result.filename}
+                            >
+                              {result.filename}
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="h-full flex items-start gap-2 min-h-[6rem]">
+                            <ExclamationTriangleIcon className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
+                            <div className="min-w-0">
+                              <p
+                                className="text-xs font-medium text-rose-600 dark:text-rose-300 truncate"
+                                title={result.filename}
+                              >
+                                {result.filename}
+                              </p>
+                              <p className="text-[11px] text-rose-600/80 dark:text-rose-300/80 mt-1 break-words leading-relaxed">
+                                {result.message || '上传失败'}
+                              </p>
                             </div>
-                          )}
-                        </motion.div>
-                      ))}
-                    </div>
+                          </div>
+                        )}
+                      </motion.div>
+                    ))}
                   </div>
                 )}
               </div>
-            </motion.div>
+            </motion.aside>
           </>
         )}
       </AnimatePresence>
 
-      {/* 图片详情模态框 */}
       <ImageModal
-        image={selectedImage && selectedImage.status === "success" ? selectedImage as ImageData & { status: 'success' } : null}
+        image={
+          selectedImage && selectedImage.status === 'success'
+            ? (selectedImage as UploadResult & { status: 'success' })
+            : null
+        }
         isOpen={showModal}
-        onClose={handleCloseModal}
+        onClose={() => setShowModal(false)}
         onDelete={onDelete}
       />
     </>
