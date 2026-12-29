@@ -17,7 +17,7 @@ export const ImageInfo = ({ image }: ImageInfoProps) => {
   const infoItems = [
     { label: '格式', value: format ? getFormatLabel(format) : null },
     { label: '方向', value: orientation ? getOrientationLabel(orientation) : null },
-    { label: '大小', value: isImageFile ? formatFileSize(size) : null },
+    { label: '大小', value: isImageFile && size > 0 ? formatFileSize(size) : null },
     { label: '尺寸', value: width && height ? `${width} × ${height}` : null },
     {
       label: '过期时间',
